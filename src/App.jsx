@@ -648,11 +648,28 @@ const HORIZONS = [
   { key: "1Y", days: 252 },
 ];
 
+// 1 when the S&P 500 closed at its lowest close of the last 10 sessions.
+// The pipeline publishes it as composite.low2w; older JSON files don't have
+// it yet, so it is rebuilt from the S&P 500 closes in that case.
+function lowFlags(composite) {
+  const { spx, low2w } = composite;
+  if (Array.isArray(low2w) && low2w.length === spx.length) return low2w;
+  return spx.map((v, i) => {
+    if (!(v > 0)) return 0;
+    let min = Infinity;
+    for (let j = Math.max(0, i - 9); j <= i; j++) {
+      if (spx[j] > 0 && spx[j] < min) min = spx[j];
+    }
+    return v <= min ? 1 : 0;
+  });
+}
+
 function computeBacktest(composite, minScore, holdDays, dateRange) {
   if (!composite?.dates?.length) return null;
 
   const { dates, scores, spx } = composite;
   const n = dates.length;
+  const low = lowFlags(composite);
 
   // Date range filter
   const cutoff = tfCutoff(dateRange);
@@ -660,11 +677,12 @@ function computeBacktest(composite, minScore, holdDays, dateRange) {
   const startIdx = cutStr ? dates.findIndex((d) => d >= cutStr) : 0;
   const si = Math.max(0, startIdx);
 
-  // Find triggers where score >= minScore with 5-day cooldown
+  // Same rule as the live ▲ BUY signal: score >= minScore AND the S&P 500 at a
+  // 2-week closing low. Signals within 5 sessions of the previous trade are skipped.
   const triggers = [];
   let lastTrigIdx = -Infinity;
   for (let i = si; i < n; i++) {
-    if (scores[i] >= minScore && spx[i] > 0) {
+    if (scores[i] >= minScore && low[i] && spx[i] > 0) {
       if (i - lastTrigIdx > 5) {
         triggers.push(i);
         lastTrigIdx = i;
@@ -953,7 +971,7 @@ function BacktestView({ data }) {
           </div>
           <InfoBox>
             <span style={{ color: T.orange, fontWeight: 600 }}>How to read this: </span>
-            The <span style={{ color: T.green }}>green line</span> shows the cumulative return of buying the S&P 500 at each composite trigger and holding for the selected period. The <span style={{ color: T.dim }}>grey line</span> is a simple buy-and-hold benchmark. <span style={{ color: T.orange }}>●</span> marks each entry point. The strategy captures short-term mean-reversion after broad market stress.
+            A trade is taken when the composite score is at least MIN SCORE and the S&P 500 closes at a 2-week low (lowest close of the last 10 sessions). At MIN SCORE 3 this is exactly the <span style={{ color: T.green }}>▲ BUY</span> rule of the live signal; signals within 5 sessions of the previous trade are skipped. The <span style={{ color: T.green }}>green line</span> shows the cumulative return of buying the S&P 500 at each trade and holding for the selected period. The <span style={{ color: T.dim }}>grey line</span> is a simple buy-and-hold benchmark. <span style={{ color: T.orange }}>●</span> marks each entry point. The strategy captures short-term mean-reversion after broad market stress.
           </InfoBox>
           <div style={{ background: T.bgPanel, flex: 1 }}>
             {eqZoomed && (

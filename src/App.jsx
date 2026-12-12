@@ -677,17 +677,23 @@ function computeBacktest(composite, minScore, holdDays, dateRange) {
   const startIdx = cutStr ? dates.findIndex((d) => d >= cutStr) : 0;
   const si = Math.max(0, startIdx);
 
-  // Same rule as the live ▲ BUY signal: score >= minScore AND the S&P 500 at a
-  // 2-week closing low. Signals within 5 sessions of the previous trade are skipped.
+  // Same rule as the live ▲ BUY signal (market-dashboard/compute_btd_json.py):
+  // score >= minScore AND the S&P 500 at a 2-week closing low, spaced out — more
+  // than 5 sessions after the previous signal, and within 20 sessions of it the
+  // S&P 500 must close at least 3% lower. Run over the full history, so a shorter
+  // range starts with the same ▲ as the chart.
+  const MIN_GAP = 5, RETEST_WINDOW = 20, RETEST_DROP = 0.03;
   const triggers = [];
-  let lastTrigIdx = -Infinity;
-  for (let i = si; i < n; i++) {
-    if (scores[i] >= minScore && low[i] && spx[i] > 0) {
-      if (i - lastTrigIdx > 5) {
-        triggers.push(i);
-        lastTrigIdx = i;
-      }
+  let last = -1;
+  for (let i = 0; i < n; i++) {
+    if (!(scores[i] >= minScore && low[i] && spx[i] > 0)) continue;
+    if (last >= 0) {
+      const gap = i - last;
+      if (gap <= MIN_GAP) continue;
+      if (gap <= RETEST_WINDOW && spx[i] > spx[last] * (1 - RETEST_DROP)) continue;
     }
+    last = i;
+    if (i >= si) triggers.push(i);
   }
 
   // Forward returns for each trigger at all horizons
@@ -971,7 +977,7 @@ function BacktestView({ data }) {
           </div>
           <InfoBox>
             <span style={{ color: T.orange, fontWeight: 600 }}>How to read this: </span>
-            A trade is taken when the composite score is at least MIN SCORE and the S&P 500 closes at a 2-week low (lowest close of the last 10 sessions). At MIN SCORE 3 this is exactly the <span style={{ color: T.green }}>▲ BUY</span> rule of the live signal; signals within 5 sessions of the previous trade are skipped. The <span style={{ color: T.green }}>green line</span> shows the cumulative return of buying the S&P 500 at each trade and holding for the selected period. The <span style={{ color: T.dim }}>grey line</span> is a simple buy-and-hold benchmark. <span style={{ color: T.orange }}>●</span> marks each entry point. The strategy captures short-term mean-reversion after broad market stress.
+            A trade is taken when the composite score is at least MIN SCORE and the S&P 500 closes at a 2-week low (lowest close of the last 10 sessions). Signals within 5 sessions of the previous trade are skipped, and within 20 sessions a new trade also needs the S&P 500 at least 3% below the previous entry. At MIN SCORE 3 the trades are exactly the <span style={{ color: T.green }}>▲ BUY</span> signals of the live tab. The <span style={{ color: T.green }}>green line</span> shows the cumulative return of buying the S&P 500 at each trade and holding for the selected period. The <span style={{ color: T.dim }}>grey line</span> is a simple buy-and-hold benchmark. <span style={{ color: T.orange }}>●</span> marks each entry point. The strategy captures short-term mean-reversion after broad market stress.
           </InfoBox>
           <div style={{ background: T.bgPanel, flex: 1 }}>
             {eqZoomed && (
@@ -1179,7 +1185,7 @@ function LiveSignalView({ data }) {
           </div>
           <InfoBox>
             <span style={{ color: T.orange, fontWeight: 600 }}>How to read this: </span>
-            The composite tracks how many of the 9 indicators are simultaneously active. Green bars show the signal count (0–9). When 3+ indicators fire within a 10-day window and the S&P 500 closes at a 2-week low (lowest close of the last 10 sessions), the model triggers a <span style={{ color: T.green }}>▲ BUY</span> signal. Historically, clustered signals precede meaningful S&P 500 bounces.
+            The composite tracks how many of the 9 indicators are simultaneously active. Green bars show the signal count (0–9). When 3+ indicators fire within a 10-day window and the S&P 500 closes at a 2-week low (lowest close of the last 10 sessions), the model triggers a <span style={{ color: T.green }}>▲ BUY</span> signal. Repeat signals are spaced out: at least 6 sessions apart, and within 20 sessions of the last ▲ the S&P 500 must be at least 3% lower. Historically, clustered signals precede meaningful S&P 500 bounces.
           </InfoBox>
           <div style={{ background: T.bgPanel }}>
             {compZoomed && (

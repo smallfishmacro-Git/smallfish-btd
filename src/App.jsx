@@ -6,9 +6,27 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 const API = "/api/data";
 async function fetchData(force = false) {
   const url = force ? `${API}?force=true` : API;
-  const res = await fetch(url);
+  const res = await fetch(url, force ? { cache: "no-store" } : undefined);
   if (!res.ok) throw new Error(`API ${res.status}`);
   return res.json();
+}
+
+// Axis date label. Short ranges (about 6 months or less) show the day
+// ("20 Nov"), longer ones the month and year ("Nov 26"). Built from the
+// "YYYY-MM-DD" string itself so the time zone can't shift it by a day.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function axisDate(d, n) {
+  const [y, m, day] = String(d).split("-");
+  const mon = MONTHS[Number(m) - 1] || "";
+  return n <= 140 ? `${Number(day)} ${mon}` : `${mon} ${String(y).slice(2)}`;
+}
+
+// Spacing between axis labels: at most `most` labels, and no more than fit
+// side by side in the plot width (about 46 px each), so narrow phone
+// screens don't print them on top of each other.
+function labelStep(n, plotW, most) {
+  const fit = Math.max(2, Math.min(most, Math.floor(plotW / 46)));
+  return Math.max(1, Math.ceil(n / fit));
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -289,9 +307,9 @@ function TerminalChart({
   const botTicks = [bMin, (bMin + bMax) / 2, bMax].map((v) => ({ y: yBot(v), label: fmtV(v) }));
 
   const dateLbls = [];
-  const step = Math.max(1, Math.floor(n / 7));
+  const step = labelStep(n, W - pad.l - pad.r, 7);
   for (let i = 0; i < n; i += step) {
-    dateLbls.push({ x: xScale(i), label: new Date(dates[i]).toLocaleDateString("en-US", { year: "2-digit", month: "short" }) });
+    dateLbls.push({ x: xScale(i), label: axisDate(dates[i], n) });
   }
 
   const handleMouse = (e) => {
@@ -398,7 +416,7 @@ function CompositeChart({ dates, spx, scores, triggers, height = 420 }) {
         {trigPts.map((p, i) => <polygon key={i} points={`${p.x},${p.y - 5} ${p.x - 3.5},${p.y + 1.5} ${p.x + 3.5},${p.y + 1.5}`} fill={T.green} opacity={0.85} />)}
         {spxLbls.map((l, i) => <text key={i} x={pad.l - 4} y={l.y + 3} fill={T.dim} fontSize={8} textAnchor="end" fontFamily={T.font}>{l.label}</text>)}
         {scLbls.map((l, i) => <text key={i} x={W - pad.r + 4} y={l.y + 3} fill={T.green} fontSize={8} textAnchor="start" fontFamily={T.font} opacity={0.5}>{l.label}</text>)}
-        {(() => { const ls = []; const st = Math.max(1, Math.floor(n / 6)); for (let i = 0; i < n; i += st) ls.push(<text key={i} x={xS(i)} y={height - 2} fill={T.dim} fontSize={8} textAnchor="middle" fontFamily={T.font}>{new Date(dates[i]).toLocaleDateString("en-US", { year: "2-digit", month: "short" })}</text>); return ls; })()}
+        {(() => { const ls = []; const st = labelStep(n, W - pad.l - pad.r, 6); for (let i = 0; i < n; i += st) ls.push(<text key={i} x={xS(i)} y={height - 2} fill={T.dim} fontSize={8} textAnchor="middle" fontFamily={T.font}>{axisDate(dates[i], n)}</text>); return ls; })()}
         {hover != null && <>
           <line x1={hx} x2={hx} y1={pad.t} y2={pad.t + H} stroke="rgba(255,255,255,0.15)" strokeWidth={0.5} />
           {ySpx(spx[hover]) != null && <circle cx={hx} cy={ySpx(spx[hover])} r={2.5} fill={T.bright} stroke={T.bg} strokeWidth={1} />}
@@ -414,6 +432,7 @@ function CompositeChart({ dates, spx, scores, triggers, height = 420 }) {
           <div style={{ color: T.dim }}>{dates[hover]}</div>
           <div style={{ color: T.bright }}>SPX: {spx[hover]?.toLocaleString(undefined, { maximumFractionDigits: 1 })}</div>
           <div style={{ color: T.green }}>SIGNALS: {scores[hover]} / 9</div>
+          {trigSet.has(dates[hover]) && <div style={{ color: T.green, fontWeight: 700 }}>▲ BUY TRIGGER</div>}
         </div>
       )}
     </div>
@@ -859,9 +878,9 @@ function EquityCurveChart({ dates, strategy, buyHold, triggerDates, height = 420
 
   // Date labels
   const dateLbls = [];
-  const step = Math.max(1, Math.floor(n / 6));
+  const step = labelStep(n, W - pad.l - pad.r, 6);
   for (let i = 0; i < n; i += step) {
-    dateLbls.push({ x: xS(i), label: new Date(dates[i]).toLocaleDateString("en-US", { year: "2-digit", month: "short" }) });
+    dateLbls.push({ x: xS(i), label: axisDate(dates[i], n) });
   }
 
   const handleMouse = (e) => {
@@ -1265,23 +1284,47 @@ export default function App() {
   const [error, setError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [subTab, setSubTab] = useState("LIVE SIGNAL");
+  const lastLoad = useRef(0);
+  const busy = useRef(false);
 
-  const loadData = useCallback(async (force = false) => {
+  // silent = background reload: on failure keep showing the data we have
+  const loadData = useCallback(async (force = false, silent = false) => {
+    if (busy.current) return;
+    busy.current = true;
     try {
       if (force) setRefreshing(true);
       else setLoading(true);
-      setError(null);
+      if (!silent) setError(null);
       const d = await fetchData(force);
       setData(d);
+      setError(null);
+      lastLoad.current = Date.now();
     } catch (e) {
-      setError(e.message);
+      if (!silent) setError(e.message);
     } finally {
+      busy.current = false;
       setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // A tab left open (common on phones) keeps the data it first loaded.
+  // When the page comes back into view with data over 10 minutes old,
+  // fetch the latest file.
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState !== "visible" || !lastLoad.current) return;
+      if (Date.now() - lastLoad.current > 10 * 60 * 1000) loadData(true, true);
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, [loadData]);
 
   const fetchedAt = data?.computedAt || data?.fetchedAt;
   const m = data?.metrics || {};

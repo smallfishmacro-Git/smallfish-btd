@@ -672,8 +672,9 @@ function spacingRule(composite) {
   const num = (v, d) => (Number.isFinite(v) ? v : d);
   return {
     minGap: num(r.minGap, 5),
-    retestWindow: num(r.retestWindow, 10),
+    retestWindow: num(r.retestWindow, 15),
     retestDrop: num(r.retestDrop, 0.02),
+    exceptionDrop: num(r.exceptionDrop, 0.03),
   };
 }
 
@@ -693,20 +694,25 @@ function computeBacktest(composite, minScore, holdDays, dateRange) {
   const si = Math.max(0, startIdx);
 
   // Same rule as the live ▲ BUY signal (market-dashboard/compute_btd_json.py):
-  // score >= minScore AND the S&P 500 at a 2-week closing low, spaced out — more
-  // than MIN_GAP sessions after the previous signal, and within RETEST_WINDOW
-  // sessions of it the S&P 500 must close at least RETEST_DROP lower. Run over the
-  // full history, so a shorter range starts with the same ▲ as the chart.
-  const { minGap: MIN_GAP, retestWindow: RETEST_WINDOW, retestDrop: RETEST_DROP } =
-    spacingRule(composite);
+  // score >= minScore AND the S&P 500 at a 2-week closing low, spaced out. Against
+  // the previous signal (gap in sessions, drop = how far the close is below it) it
+  // needs: gap > RETEST_WINDOW, or gap > MIN_GAP and drop >= RETEST_DROP, or
+  // drop >= EXCEPTION_DROP at any gap. Run over the full history, so a shorter
+  // range starts with the same ▲ as the chart.
+  const {
+    minGap: MIN_GAP, retestWindow: RETEST_WINDOW, retestDrop: RETEST_DROP, exceptionDrop: EXCEPTION_DROP,
+  } = spacingRule(composite);
   const triggers = [];
   let last = -1;
   for (let i = 0; i < n; i++) {
     if (!(scores[i] >= minScore && low[i] && spx[i] > 0)) continue;
     if (last >= 0) {
       const gap = i - last;
-      if (gap <= MIN_GAP) continue;
-      if (gap <= RETEST_WINDOW && spx[i] > spx[last] * (1 - RETEST_DROP)) continue;
+      const drop = 1 - spx[i] / spx[last];
+      const allowed = gap > RETEST_WINDOW
+        || (gap > MIN_GAP && drop >= RETEST_DROP - 1e-12)
+        || drop >= EXCEPTION_DROP - 1e-12;
+      if (!allowed) continue;
     }
     last = i;
     if (i >= si) triggers.push(i);
@@ -994,7 +1000,7 @@ function BacktestView({ data }) {
           </div>
           <InfoBox>
             <span style={{ color: T.orange, fontWeight: 600 }}>How to read this: </span>
-            A trade is taken when the composite score is at least MIN SCORE and the S&P 500 closes at a 2-week low (lowest close of the last 10 sessions). Signals within {rule.minGap} sessions of the previous trade are skipped, and within {rule.retestWindow} sessions a new trade also needs the S&P 500 at least {pctLabel(rule.retestDrop)} below the previous entry. At MIN SCORE 3 the trades are exactly the <span style={{ color: T.green }}>▲ BUY</span> signals of the live tab. The <span style={{ color: T.green }}>green line</span> shows the cumulative return of buying the S&P 500 at each trade and holding for the selected period. The <span style={{ color: T.dim }}>grey line</span> is a simple buy-and-hold benchmark. <span style={{ color: T.orange }}>●</span> marks each entry point. The strategy captures short-term mean-reversion after broad market stress.
+            A trade is taken when the composite score is at least MIN SCORE and the S&P 500 closes at a 2-week low (lowest close of the last 10 sessions). Signals within {rule.minGap} sessions of the previous trade are skipped unless the S&P 500 is at least {pctLabel(rule.exceptionDrop)} below the previous entry, and within {rule.retestWindow} sessions a new trade also needs the S&P 500 at least {pctLabel(rule.retestDrop)} below the previous entry. At MIN SCORE 3 the trades are exactly the <span style={{ color: T.green }}>▲ BUY</span> signals of the live tab. The <span style={{ color: T.green }}>green line</span> shows the cumulative return of buying the S&P 500 at each trade and holding for the selected period. The <span style={{ color: T.dim }}>grey line</span> is a simple buy-and-hold benchmark. <span style={{ color: T.orange }}>●</span> marks each entry point. The strategy captures short-term mean-reversion after broad market stress.
           </InfoBox>
           <div style={{ background: T.bgPanel, flex: 1 }}>
             {eqZoomed && (
@@ -1203,7 +1209,7 @@ function LiveSignalView({ data }) {
           </div>
           <InfoBox>
             <span style={{ color: T.orange, fontWeight: 600 }}>How to read this: </span>
-            The composite tracks how many of the 9 indicators are simultaneously active. Green bars show the signal count (0–9). When 3+ indicators fire within a 10-day window and the S&P 500 closes at a 2-week low (lowest close of the last 10 sessions), the model triggers a <span style={{ color: T.green }}>▲ BUY</span> signal. Repeat signals are spaced out: at least {rule.minGap + 1} sessions apart, and within {rule.retestWindow} sessions of the last ▲ the S&P 500 must be at least {pctLabel(rule.retestDrop)} lower. Historically, clustered signals precede meaningful S&P 500 bounces.
+            The composite tracks how many of the 9 indicators are simultaneously active. Green bars show the signal count (0–9). When 3+ indicators fire within a 10-day window and the S&P 500 closes at a 2-week low (lowest close of the last 10 sessions), the model triggers a <span style={{ color: T.green }}>▲ BUY</span> signal. Repeat signals are spaced out: at least {rule.minGap + 1} sessions apart unless the S&P 500 closes at least {pctLabel(rule.exceptionDrop)} below the last ▲, and within {rule.retestWindow} sessions of the last ▲ it must be at least {pctLabel(rule.retestDrop)} lower. Historically, clustered signals precede meaningful S&P 500 bounces.
           </InfoBox>
           <div style={{ background: T.bgPanel }}>
             {compZoomed && (

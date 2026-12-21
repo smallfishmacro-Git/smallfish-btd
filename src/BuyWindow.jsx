@@ -175,7 +175,7 @@ function LiveView({ data }) {
           <InfoBox>
             <span style={{ color: T.orange, fontWeight: 600 }}>How to read this: </span>
             A BTD trigger has an edge only while the window is open: the 63 sessions after a breadth thrust or after a panic close to the highs.
-            Since 1965, triggers inside the window were followed by a higher S&P 500 after one quarter in {Math.round((row[1].up3 * row[1].n + row[2].up3 * row[2].n) / (row[1].n + row[2].n) * 100)}% of cases (tiers 1 and 2); outside it in {Math.round(row[0].up3 * 100)}%, less often than on an average day.
+            Since 1965, tier 1 and 2 purchases were followed by a higher S&P 500 after one quarter in {Math.round((row[1].up3 * row[1].n + row[2].up3 * row[2].n) / (row[1].n + row[2].n) * 100)}% of cases; triggers outside the window in {Math.round(row[0].up3 * 100)}%, less often than an average day.
             Outside the window the index can still rise; the trigger just does not improve the odds. Plan with half the historical edge.
           </InfoBox>
           <div style={{ background: T.bgPanel }}>

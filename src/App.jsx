@@ -1374,3 +1374,6 @@ export default function App() {
       : <BacktestView data={data} />
   );
 }
+
+// Shared with the BREADTH THRUST page (src/BreadthThrust.jsx)
+export { T, sliceByTf, TimeframeBar, ZoomSlider, useZoom, TitleBar, SubTabs, InfoBox, StatCell };

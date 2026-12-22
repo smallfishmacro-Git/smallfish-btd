@@ -252,7 +252,7 @@ function LiveView({ data }) {
           <div>{data.signals.map((sig, i) => <RuleRow key={sig.id} num={i + 1} sig={sig} data={data} />)}</div>
           <InfoBox>
             <span style={{ color: T.orange, fontWeight: 600 }}>Rules: </span>
-            1. BTD oversold trigger: first half. 2. Early sign: wait; when a confirmation came, it came a median of two sessions later. 3. Score 2 after the trigger: second half at the next close.
+            1. BTD oversold trigger that has a tier on the BUY WINDOW page: first half. 2. Early sign: wait; when a confirmation came, it came a median of two sessions later. 3. Score 2 after the trigger: second half at the next close.
             4. No confirmation within 126 sessions: the second half stays in cash. 5. Falls of less than 10%: only the first half is in play. 6. Hold six to twelve months.
             7. A new low after a confirmation means stop adding, not sell.
             Backtest on 38 separate set-ups, 2001–2025: +7.1% average after 12 months with 59% invested and a worst case of −22.2%, against +8.7% and −44.5% for all-in at the trigger.

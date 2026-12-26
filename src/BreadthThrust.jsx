@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
-import { TF_LIST, sliceByTf, useLatest, useZoom } from "./shared.js";
+import { TF_LIST, sliceByTf, useZoom } from "./shared.js";
+import { useLatest } from "./taillight/latest.js";
 import { H_KEYS, HistoryItem, Status, dotsOn, pct, spxDomain, tone, total, whole } from "./parts.jsx";
 import { LiveView as PreviousLive } from "./BreadthThrustV1.jsx";
 import { day } from "./taillight/tokens.js";

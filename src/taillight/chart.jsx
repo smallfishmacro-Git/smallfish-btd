@@ -108,14 +108,14 @@ function barPaths(bar, X, Y, base, slot) {
 export function Tail({ x, y, height = 22, eye = TL.page, color = TL.light, edge }) {
   const k = height / 80; return <g transform={`translate(${r1(x)} ${r1(y)}) scale(${k}) translate(-2 -40)`} pointerEvents="none">{edge && <path d={FISH} fill={TL.page} stroke={TL.page} strokeWidth={5 / k} strokeLinejoin="round" />}<path d={FISH} fill={color} /><circle {...EYE} fill={eye} /></g>;
 }
-/** kind: on (lit), ring (against), armed (outlined light), dot (grey), event (white). */
-export function Mark({ x, y, r = 4, kind = "on", title }) {
-  const s = { on: { fill: TL.light, stroke: TL.page, strokeWidth: 1.5 }, event: { fill: TL.text, stroke: TL.page, strokeWidth: r < 3 ? 0.7 : 1.5 }, dot: { fill: TL.g2, stroke: TL.page, strokeWidth: 1.2 }, ring: { fill: TL.page, stroke: TL.quiet, strokeWidth: 1.7 }, armed: { fill: TL.page, stroke: TL.light, strokeWidth: 1.9 } }[kind];
+/** kind: on (lit), ring (against), armed (outlined light), dot (grey), event (white). color: only where the colour is a code of its own. */
+export function Mark({ x, y, r = 4, kind = "on", title, color }) {
+  const s = { on: { fill: color || TL.light, stroke: TL.page, strokeWidth: 1.5 }, event: { fill: TL.text, stroke: TL.page, strokeWidth: r < 3 ? 0.7 : 1.5 }, dot: { fill: color || TL.g2, stroke: TL.page, strokeWidth: 1.2 }, ring: { fill: TL.page, stroke: color || TL.quiet, strokeWidth: 1.7 }, armed: { fill: TL.page, stroke: color || TL.light, strokeWidth: 1.9 } }[kind];
   return <circle cx={r1(x)} cy={r1(y)} r={r} {...s}>{title && <title>{title}</title>}</circle>;
 }
 const halo = { paintOrder: "stroke", stroke: TL.page, strokeWidth: 4, strokeLinejoin: "round" };
 
-/** Names for the lines, above a chart. Items: { name, value, tone, shape: line | dots | dash | bar | band (a period) | zone (between two values) | on | ring | armed | dot | event, lit }. */
+/** Names for the lines, above a chart. Items: { name, value, tone, shape: line | dots | dash | bar | band (a period) | zone (between two values) | on | ring | armed | dot | event, lit, color (of a mark) }. */
 export function Key({ items, style }) {
   const shape = (o) => {
     const c = TONE[o.tone] || o.tone || TL.g2;
@@ -123,7 +123,7 @@ export function Key({ items, style }) {
     if (o.shape === "band") return <svg width="9" height="15" aria-hidden="true"><rect width="9" height="15" fill={TL.raised} /></svg>;
     if (o.shape === "zone") return <svg width="19" height="9" aria-hidden="true"><rect width="19" height="9" fill={TL.raised} /></svg>;
     if (o.shape === "dash") return <svg width="19" height="10" aria-hidden="true"><path d="M1 5H18" stroke={TL.quiet} strokeWidth="1.5" strokeDasharray="4.5 3.5" /></svg>;
-    if (["on", "ring", "armed", "dot", "event"].includes(o.shape)) return <svg width="12" height="12" aria-hidden="true"><Mark x={6} y={6} r={o.r || 4.6} kind={o.shape} /></svg>;
+    if (["on", "ring", "armed", "dot", "event"].includes(o.shape)) return <svg width="12" height="12" aria-hidden="true"><Mark x={6} y={6} r={o.r || 4.6} kind={o.shape} color={o.color} /></svg>;
     return <svg width="18" height="10" aria-hidden="true"><path d="M1 5H17" stroke={c} strokeWidth={o.tone === "light" ? 3 : 2.2} strokeLinecap="round" strokeDasharray={o.shape === "dots" ? "0.1 4.4" : undefined} /></svg>;
   };
   return <div className="tl-key" style={style}>{items.filter(Boolean).map((o) => <span key={o.name} className="tl-key-item">{shape(o)}{o.name}{o.value != null && <b className={o.lit ? "tl-lit" : undefined}>{o.value}</b>}</span>)}</div>;
@@ -134,7 +134,7 @@ export function Key({ items, style }) {
  * panels: [{ title, share, domain: [lo, hi], scale: "log", ticks, count, format, base,
  *   lines: [{ name, values, tone, dots, step, gaps, width, fish, end, area }],   end: text at the end of the line, "" for the fish alone
  *   bars: [{ values, tone or (value, i) => tone, base }], rules: [{ y, label, tone }],
- *   marks: [{ i, y, kind, r, dy, title }], bands: [{ from, to, fill, opacity, lit }], strips: [{ from, to, tone }] under the panel,
+ *   marks: [{ i, y, kind, r, dy, title, color }], bands: [{ from, to, fill, opacity, lit }], strips: [{ from, to, tone }] under the panel,
  *   zones: [{ lo, hi, label }] between two values, right: { domain, format, ticks, reversed } a second scale for lines and rules with right: true }]
  * time: the distance between two dates is drawn as it is, for rows that are not evenly spaced. bands: behind every panel. events: [{ i, label, low }], low puts the label at the foot of the first panel. tip(i): { head, rows: [[name, value, lit]] }.
  */
@@ -212,8 +212,8 @@ function Plot({ g, bands, events }) {
         {(p.lines || []).filter((l) => l.area).map((l, j) => { const d = linePath(l.values, X, p.on(l), { step: l.step, dense }), a = l.values.findIndex((v) => v != null && Number.isFinite(v)); return a >= 0 && <path key={j} d={`${d}V${r1(p.Y(Math.max(p.lo, l.from ?? (p.lo < 0 && p.hi <= 0 ? p.hi : Math.max(p.lo, 0)))))}H${r1(X(a))}Z`} fill={alpha(TONE[l.tone] || TL.g2, l.area === true ? 0.1 : l.area)} />; })}
         {(p.rules || []).map((u, j) => <line key={j} x1={x0} x2={x1} y1={r1(p.on(u)(u.y))} y2={r1(p.on(u)(u.y))} stroke={TONE[u.tone] || TL.quiet} strokeWidth="1.5" strokeDasharray="5 5" opacity="0.8" />)}
         {(p.lines || []).map((l, j) => <path key={j} d={linePath(l.values, X, p.on(l), { step: l.step, gaps: l.gaps, dense })} fill="none" stroke={TONE[l.tone] || l.tone || TL.g2} strokeWidth={l.width || (l.tone === "light" ? (dense ? 1.9 : 2.5) : dense ? 1.4 : 1.8)} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={l.dots ? "0.1 4.6" : undefined} />)}
-        {(p.strips || []).map((b, j) => <rect key={j} x={r1(left(b.from))} y={r1(p.top + p.h + 3)} width={r1(Math.max(1, right(b.to) - left(b.from)))} height="4" fill={TONE[b.tone] || TL.g3} />)}
-        {(p.marks || []).map((m, j) => <Mark key={j} x={X(m.i)} y={p.Y(m.y) + (m.dy || 0)} r={m.r} kind={m.kind} title={m.title} />)}
+        {(p.strips || []).map((b, j) => <rect key={j} x={r1(left(b.from))} y={r1(p.top + p.h + 3)} width={r1(Math.max(1, right(b.to) - left(b.from)))} height="4" fill={TONE[b.tone] || b.tone || TL.g3} />)}
+        {(p.marks || []).map((m, j) => <Mark key={j} x={X(m.i)} y={p.Y(m.y) + (m.dy || 0)} r={m.r} kind={m.kind} title={m.title} color={m.color} />)}
         {(p.rules || []).filter((u) => u.label).map((u, j) => <text key={j} className="tl-ax" x={u.at === "end" ? x1 - 4 : x0 + 4} textAnchor={u.at === "end" ? "end" : "start"} y={r1(p.on(u)(u.y)) + (u.below ? 15 : -6)} style={halo}>{u.label}</text>)}
         {(p.zones || []).filter((z) => z.label).map((z, j) => <text key={j} className="tl-ax" x={x0 + 6} y={r1(p.Y(Math.min(z.hi, p.hi))) + 15}>{z.label}</text>)}
         {p.ends.map((e, j) => { const x = X(e.i), lx = x + e.dx, lit = e.l.tone === "light"; return <g key={j}>
@@ -239,7 +239,7 @@ export function useReading(n, x0, x1, nearest) {
   };
   return [i != null && i < n ? i : null, on, box];
 }
-/** The reading beside its line. Where the screen ends sooner it goes to the other side of the line, or moves in from the edge. */
+/** The reading beside its line. Where the screen ends sooner it goes to the other side of the line, or moves in from the edge. lit: true, or the colour of a code. */
 export function Tip({ x, W, top = 0, head, rows }) {
   const side = x > W * 0.55 ? { right: Math.max(0, W - x + 13) } : { left: x + 13 }, box = useRef(null);
   useLayoutEffect(() => {
@@ -248,7 +248,7 @@ export function Tip({ x, W, top = 0, head, rows }) {
     const dx = over > 0 ? (r.left - flip >= a ? -flip : -over) : under > 0 ? (r.right + flip <= b ? flip : under) : 0;
     if (dx) e.style.transform = `translateX(${Math.round(dx)}px)`;
   });
-  return <div className="tl-tip" ref={box} style={{ top, ...side }}><div className="tl-tip-head">{head}</div>{rows.filter(Boolean).map(([name, value, lit], k) => <div key={k} className={`tl-tip-row${lit ? " lit" : ""}`}><span>{name}</span><span>{value}</span></div>)}</div>;
+  return <div className="tl-tip" ref={box} style={{ top, ...side }}><div className="tl-tip-head">{head}</div>{rows.filter(Boolean).map(([name, value, lit], k) => <div key={k} className={`tl-tip-row${lit ? " lit" : ""}`} style={/^#/.test(lit) ? { "--tl-light": lit } : undefined}><span>{name}</span><span>{value}</span></div>)}</div>;
 }
 function Hover({ g, dates, tip, label }) {
   const { P, W, height, X, a0, a1, bottom, n, nearest } = g, [i, on, box] = useReading(n, a0, a1, nearest), t = i != null ? (tip ? tip(i) : { rows: P.flatMap((p) => (p.lines || []).filter((l) => l.name && l.values[i] != null).map((l) => [l.name, p.format(l.values[i]), l.tone === "light"])) }) : null;

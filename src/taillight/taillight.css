@@ -2,7 +2,8 @@
    Source: smallfish-macro-terminal/taillight. The other apps hold copies written by sync.mjs: change it there, then sync.
 
    One light (mint) per picture, everything else slate and grey. Sections hang from a fine line, no boxes.
-   A headline ends in the fish. On is a filled lamp, off is grey, against is a ring. No red, green or amber. */
+   A headline ends in the fish. On is a filled lamp, off is grey, against is a ring. Other colours only where
+   the colour is a code (see README). */
 
 @font-face {
   font-family: "Tail Light Sans";
@@ -219,6 +220,7 @@ svg text { font-family: var(--tl-font); }
 .tl-table tr.group > th { padding-top: 15px; font-size: 14px; font-weight: 740; }
 .tl-table tbody tr.group:first-child > th { padding-top: 7px; }
 .tl-table tr.plain > td { border-top: 0; padding-top: 0; }
+.tl-table tr.rail > th { padding-left: 12px; box-shadow: inset 3px 0 0 var(--code, var(--tl-off)); } /* a row that wears the colour of a code (--code): on its left edge, where a phone shows it too */
 .tl-stay { position: sticky; left: 0; max-width: calc(100vw - 2 * var(--tl-gutter)); } /* running text in a table that scrolls: stays on the screen */
 .tl-table.stick thead th { position: sticky; top: 0; z-index: 1; background: var(--tl-page); padding-top: 2px; }
 .tl-table.tight td, .tl-table.tight tbody th { padding-top: 5px; padding-bottom: 5px; }

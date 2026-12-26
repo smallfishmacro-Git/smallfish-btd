@@ -1,7 +1,8 @@
 import { Fragment, useState, useEffect, useMemo } from "react";
 import { TF_LIST, sliceByTf, useZoom } from "./shared.js";
 import { useLatest } from "./taillight/latest.js";
-import { H_KEYS, HistoryItem, pct, spxDomain, tone } from "./parts.jsx";
+import { Coded, H_KEYS, HistoryItem, pct, spxDomain, tone, wear } from "./parts.jsx";
+import { TIER_COLOR } from "./codes.js";
 import { TL, day as dayOf, slate } from "./taillight/tokens.js";
 import { Failure, Footer, Header, KV, Loading, Note, Pill, Range, Section, Segmented, Signal, Stat, Stats, ZoomSlider } from "./taillight/ui.jsx";
 import { Key, TimeChart, stretches } from "./taillight/chart.jsx";
@@ -14,7 +15,7 @@ import { Key, TimeChart, stretches } from "./taillight/chart.jsx";
 const TABS = ["LIVE", "SIGNALS", "FINDINGS"];
 const BUYS = [1, 2, 3, 4];
 const FILTERS = { "All purchases": BUYS, "Tier 1": [1], "Tier 2": [2], "Tier 3": [3], "Tier 4": [4], Skipped: [0], "Panic days": [5] };
-// The size of the dot is the size of the purchase: a full tranche, a half, a quarter. The newest rule is an outline, a panic day a ring.
+// The size of the dot is the size of the purchase: a full tranche, a half, a quarter. The newest rule is an outline, a panic day a ring. Its colour is the tier (codes.js).
 const TIERS = {
   1: { name: "HIGH CONVICTION", dot: { kind: "on", r: 6.6 }, act: "A full tranche (the cash you set aside for one dip). Best held 3 to 12 months." },
   2: { name: "STRONG", dot: { kind: "on", r: 5 }, act: "Half a tranche, for 1 to 12 months." },
@@ -23,6 +24,7 @@ const TIERS = {
   0: { name: "SKIP", dot: { kind: "dot", r: 2.3, dy: 7 }, act: "Do not add. These dips earned less than an average day." },
   5: { name: "PANIC DAY", dot: { kind: "ring", r: 4 }, act: "No purchase by itself. It opens the window." },
 };
+const OPENED = { 2: TIER_COLOR[1], 1: TIER_COLOR[2] }; // a window opened by a thrust (2) or a panic (1), in the colour of the tier a BTD trigger gets in it
 const lampOf = (t) => (t === 4 ? "armed" : BUYS.includes(t) ? "on" : t === 5 ? "ring" : "off");
 const day = (d) => (d ? dayOf(d) : "—");
 const fmt = (v) => v == null ? "—" : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
@@ -44,13 +46,14 @@ function useNarrow(limit = 700) {
 }
 
 // S&P 500 (log) with the buy window as bands and one dot per event; under it the fear gap on the same dates,
-// filled where it is 1 or more; the strip marks clean days (oil below its level at the high as well)
+// filled where it is 1 or more; the strip marks clean days (oil below its level at the high as well).
+// A band says on top which tier a BTD trigger gets in it, the strip has the colour of the clean dip
 function WindowChart({ dates, spx, win, gap, oil, marks, need }) {
   if (dates.length < 2) return null;
-  const dots = []; for (let i = 0; i < dates.length; i++) { const e = marks[dates[i]]; if (e && spx[i] > 0) dots.push({ i, y: spx[i], tier: e.tier, ...TIERS[e.tier].dot }); }
+  const dots = []; for (let i = 0; i < dates.length; i++) { const e = marks[dates[i]]; if (e && spx[i] > 0) dots.push({ i, y: spx[i], tier: e.tier, color: TIER_COLOR[e.tier], ...TIERS[e.tier].dot }); }
   dots.sort((a, b) => BUYS.includes(a.tier) - BUYS.includes(b.tier));
   const clipped = gap.map((g) => (g == null ? null : Math.max(-4, Math.min(5, g))));
-  const bands = [2, 1].flatMap((k) => stretches(win, (w) => w === k).map(([from, to]) => ({ from, to, lit: k === 2 ? true : TL.g2 })));
+  const bands = [2, 1].flatMap((k) => stretches(win, (w) => w === k).map(([from, to]) => ({ from, to, lit: OPENED[k] })));
   return (
     <TimeChart
       dates={dates} height={500} label="S&P 500 with the buy window and every signal, and the fear gap"
@@ -59,13 +62,13 @@ function WindowChart({ dates, spx, win, gap, oil, marks, need }) {
         { title: "Fear gap: VIX minus MOVE, in standard deviations", share: 1.1, domain: [-4, 5], ticks: [-4, 0, need, 4], format: (v) => String(v),
           bars: [{ values: clipped.map((g) => (g != null && g >= need ? g : null)), base: need, tone: "g3", fill: 1 }],
           lines: [{ name: "Fear gap", values: clipped, tone: "g1", gaps: true, end: fmt(gap[gap.length - 1]) }],
-          strips: stretches(gap, (g, i) => g >= need && oil[i] < 0).map(([from, to]) => ({ from, to, tone: "light" })) },
+          strips: stretches(gap, (g, i) => g >= need && oil[i] < 0).map(([from, to]) => ({ from, to, tone: TIER_COLOR[4] })) },
       ]}
       tip={(i) => { const e = marks[dates[i]]; return { head: day(dates[i]), rows: [
         ["S&P 500", spx[i]?.toLocaleString("en-US", { maximumFractionDigits: 1 })],
         ["Fear gap", gap[i] == null ? "—" : gap[i].toFixed(2), gap[i] >= 1], ["Oil since the high", pct(oil[i]), oil[i] < 0],
-        ["Window", win[i] === 2 ? "Open after a thrust" : win[i] === 1 ? "Open after a panic" : "Closed", win[i] > 0],
-        e && [eventName(e.kind), `${BUYS.includes(e.tier) ? `Tier ${e.tier} ` : ""}${TIERS[e.tier].name}`, BUYS.includes(e.tier)],
+        ["Window", win[i] === 2 ? "Open after a thrust" : win[i] === 1 ? "Open after a panic" : "Closed", OPENED[win[i]]],
+        e && [eventName(e.kind), `${BUYS.includes(e.tier) ? `Tier ${e.tier} ` : ""}${TIERS[e.tier].name}`, TIER_COLOR[e.tier]],
       ] }; }}
     />
   );
@@ -73,7 +76,7 @@ function WindowChart({ dates, spx, win, gap, oil, marks, need }) {
 
 function verdict(data) {
   const w = data.now, m = w.macro, t = w.tierToday, thrust = w.open && w.openedBy === "THRUST";
-  if (BUYS.includes(t)) return { kind: lampOf(t), head: `BUY signal, tier ${t}`, text: `${w.dipToday.length ? `Today: ${w.dipToday.join(", ")}. ` : ""}${TIERS[t].act} Buy at the next close.` };
+  if (BUYS.includes(t)) return { kind: lampOf(t), color: TIER_COLOR[t], head: `BUY signal, tier ${t}`, text: `${w.dipToday.length ? `Today: ${w.dipToday.join(", ")}. ` : ""}${TIERS[t].act} Buy at the next close.` };
   const why = [!m.gapOk && `the fear gap is ${fmt(m.gap)} and has to be ${m.gapMin} or more`, !m.oilOk && `oil is above its level of ${day(m.highDate)}`].filter(Boolean).join(", and ");
   if (!m.known) return { kind: "ring", head: "No reading", text: `${m.oilChange == null ? "The oil price" : "The VIX or MOVE"} is missing for the last session, so the macro question cannot be answered today.` };
   if (t === 5) return { kind: "ring", head: "Panic day", text: `The stress gauges reached their extremes close to the high. That opens the window for ${data.rule.window} sessions. It is not a purchase by itself: the next BTD trigger or ten-day low counts if it is clean.` };
@@ -92,14 +95,14 @@ function TodayPanel({ data }) {
   return (
     <>
       <div className="tl-callout" style={{ marginBottom: 6 }}>
-        <p style={{ fontSize: 20, lineHeight: 1.2, fontWeight: 780, fontStretch: "108%", letterSpacing: "-0.018em", color: v.kind === "on" ? "var(--tl-light)" : "var(--tl-text)" }}>{v.head}</p>
+        <p style={{ fontSize: 20, lineHeight: 1.2, fontWeight: 780, fontStretch: "108%", letterSpacing: "-0.018em", color: v.color || "var(--tl-text)" }}>{v.head}</p>
         <p style={{ marginTop: 5 }}>{v.text}</p>
       </div>
       <KV label={`1. Fear only in stocks? Gap ${fmt(m.gap)}, needs ${m.gapMin}`} sub={`VIX ${fmt(m.vix)}${of(m.vixDate)} is ${rel(m.zVix)} its three-year average, MOVE ${fmt(m.move)}${of(m.moveDate)} is ${rel(m.zMove)} (standard deviations)`}>{yes(m.gapOk)}</KV>
       <KV label={`2. Oil below its level at the last high? ${pct(m.oilChange)}`} sub={`$${m.oil?.toFixed(2)} (price of ${day(m.oilDate)}${m.oilSource === "EIA" ? "" : ", futures"}) against $${m.oilAtHigh?.toFixed(2)} on ${day(m.highDate)}`}>{yes(m.oilOk)}</KV>
       <KV label="Clean: 1 and 2">{yes(m.clean)}</KV>
       <KV label="Buy window" sub={w.open ? `${cap(w.openedBy)} on ${day(w.openedOn)}, closes on ${day(w.closes)} (${w.sessionsLeft} sessions left)` : "Opens after a breadth thrust or a panic near the highs"}><Signal kind={w.open ? "on" : "off"}>{w.open ? "Open" : "Closed"}</Signal></KV>
-      <KV label="Last purchase signal" sub={w.lastBuy ? `${day(w.lastBuy.date)} at ${num(w.lastBuy.spx)}, fear gap ${fmt(w.lastBuy.gap)}` : null}>{w.lastBuy ? `Tier ${w.lastBuy.tier}` : "—"}</KV>
+      <KV label="Last purchase signal" sub={w.lastBuy ? `${day(w.lastBuy.date)} at ${num(w.lastBuy.spx)}, fear gap ${fmt(w.lastBuy.gap)}` : null}>{w.lastBuy ? <Coded color={TIER_COLOR[w.lastBuy.tier]}><Signal kind={lampOf(w.lastBuy.tier)}>Tier {w.lastBuy.tier}</Signal></Coded> : "—"}</KV>
       <KV label="From the 52-week high" sub={`${day(w.highDate)}, ${w.sessionsSinceHigh} sessions ago`}>{pct(w.belowHigh)}</KV>
       <KV label="Breadth thrust score" sub="2 is a confirmation: tier 1, and it opens the window">{w.thrustScore}/4</KV>
       <KV label="Stress gauges at an extreme" sub={`${w.needGauges} make a panic day if the high is less than ${data.rule.fresh} sessions old`}>{w.panicGauges}/{w.availableGauges}</KV>
@@ -152,7 +155,7 @@ function LiveView({ data }) {
   return (
     <>
       <div className="tl-bar">
-        <Key style={{ margin: 0 }} items={[...BUYS.map((k) => ({ name: `Tier ${k}`, shape: TIERS[k].dot.kind, r: Math.min(5.2, TIERS[k].dot.r) })), { name: "Panic day", shape: "ring" }, { name: "Skipped dip", shape: "dot", r: 3 }]} />
+        <Key style={{ margin: 0 }} items={[...BUYS.map((k) => ({ name: `Tier ${k}`, shape: TIERS[k].dot.kind, r: Math.min(5.2, TIERS[k].dot.r), color: TIER_COLOR[k] })), { name: "Panic day", shape: "ring" }, { name: "Skipped dip", shape: "dot", r: 3 }]} />
         <Range options={TF_LIST} value={tf} onChange={setTf} count={narrow ? null : zoomEnd - zoomStart + 1} className="tl-bar-end" />
       </div>
       <div className="tl-cols">
@@ -161,7 +164,7 @@ function LiveView({ data }) {
           <Section title="Clean dips and the buy window" note={<>
             <b>How to read it.</b> Before buying a dip, ask one question: is the fear only in stocks, or in bonds too? A dip is clean when the VIX is at least one standard deviation more stretched than MOVE, and oil is below its level at the last S&P 500 high.
             Since 1992 the index, when 3% or more below its high, gained {plain(d.clean6)} in six months on clean days and {plain(d.other6)} on all others. After a breadth thrust the question is not needed. Plan with half the historical edge.
-            <br />The bands are the 63 sessions of an open window: lit on top after a thrust, grey after a panic. The lit strip at the bottom marks clean days. The size of a dot is the size of the purchase.
+            <br />The bands are the 63 sessions of an open window. The line on top wears the colour of the tier that a BTD trigger gets in it: tier 1 after a thrust, tier 2 after a panic if the dip is clean. The strip at the bottom marks clean days. The size of a dot is the size of the purchase.
           </>}>
             <WindowChart dates={z(s.dates)} spx={z(s.spx)} win={z(s.win)} gap={z(s.gap)} oil={z(s.oil)} marks={marks} need={data.rule.gapMin} />
             <ZoomSlider totalCount={s.dates.length} zoomStart={zoomStart} zoomEnd={zoomEnd} onChange={setZoom} dates={s.dates} />
@@ -170,8 +173,8 @@ function LiveView({ data }) {
             <Table names={["Tier", "A year", ...cols.map((c) => c[0]), narrow ? "Up 6M" : "Up after 6M", "Worst 6M"]}>
               {data.study.tiers.map((r) => { const lit = data.now.tierToday === r.tier ? "lit" : undefined; return (
                 <Fragment key={r.tier}>
-                  <tr className={lit}>
-                    <th scope="row" style={{ whiteSpace: "nowrap" }}>{r.tier ? `${r.tier} ` : ""}{TIERS[r.tier].name}</th>
+                  <tr className={lit} style={wear(TIER_COLOR[r.tier] || TL.text)}>
+                    <th scope="row" className={TIER_COLOR[r.tier] && "lit"} style={{ whiteSpace: "nowrap" }}>{r.tier ? `${r.tier} ` : ""}{TIERS[r.tier].name}</th>
                     <td className="r">{r.perYear.toFixed(1)}</td>
                     {cols.map(([, k]) => <td key={k} className={`r ${tone(r[k])}`}>{pct(r[k])}</td>)}
                     <td className="r up">{pc(r.up6)}</td>
@@ -213,7 +216,7 @@ function HistoryView({ data }) {
         note="Signals before 2006 come from the study, later ones are calculated here every day. A stand-in replaces the BTD trigger before March 2001. Returns count from the close of the next session.">
         <Table tight names={["Date", "S&P 500", "Below high", "Event", "Window", "Fear gap", "Oil since high", "Clean", "Tier", ...H_KEYS]} left={["Event", "Window", "Clean", "Tier"]}>
           {rows.slice().reverse().map((r) => (
-            <tr key={`${r.date}${r.kind}`} style={{ whiteSpace: "nowrap" }}>
+            <tr key={`${r.date}${r.kind}`} className="rail" style={{ whiteSpace: "nowrap", "--code": TIER_COLOR[r.tier] }}>
               <th scope="row">{day(r.date)}</th>
               <td className="r">{num(r.spx)}</td>
               <td className="r">{pct(r.belowHigh)}</td>
@@ -222,7 +225,7 @@ function HistoryView({ data }) {
               <td className={`r ${r.gap >= 1 ? "up" : "down"}`}>{r.gap == null ? "—" : r.gap.toFixed(1)}</td>
               <td className={`r ${r.oil < 0 ? "up" : "down"}`}>{pct(r.oil, 0)}</td>
               <td><Signal kind={r.clean ? "on" : "off"}>{r.clean ? "Yes" : "No"}</Signal></td>
-              <td className={BUYS.includes(r.tier) ? "up" : "dim"}>{BUYS.includes(r.tier) ? `${r.tier} ` : ""}{TIERS[r.tier].name}</td>
+              <td className={BUYS.includes(r.tier) ? "lit" : "dim"} style={wear(TIER_COLOR[r.tier])}>{BUYS.includes(r.tier) ? `${r.tier} ` : ""}{TIERS[r.tier].name}</td>
               {H_KEYS.map((k) => <td key={k} className={`r ${tone(r[k])}`}>{pct(r[k])}</td>)}
             </tr>
           ))}
@@ -328,10 +331,10 @@ export default function BuyWindow() {
       <Header
         title="Buy window"
         state={w && <>
-          <Pill kind={v.kind}>{v.head}</Pill>
+          <Coded color={v.color}><Pill kind={v.kind}>{v.head}</Pill></Coded>
           <span>Fear gap <b>{fmt(w.macro.gap)}</b></span>
           <span>Window <b>{w.open ? `open, ${w.sessionsLeft} left` : "closed"}</b></span>
-          <span>Last signal <b>{w.lastBuy ? `${day(w.lastBuy.date)}, tier ${w.lastBuy.tier}` : "—"}</b></span>
+          <span>Last signal <b>{w.lastBuy ? <>{day(w.lastBuy.date)}, <span style={{ color: TIER_COLOR[w.lastBuy.tier] }}>tier {w.lastBuy.tier}</span></> : "—"}</b></span>
           <span>As of <b>{day(data.asOf)}</b></span>
         </>}
         tabs={[["LIVE", "Live"], ["SIGNALS", "Signals"], ["FINDINGS", "Findings"]]} tab={subTab} onTab={setSubTab}

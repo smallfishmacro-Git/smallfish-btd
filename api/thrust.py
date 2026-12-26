@@ -23,8 +23,8 @@ class handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Access-Control-Allow-Origin", "*")
-            # Cache at the CDN for 5 min, serve stale for up to 24 h while revalidating
-            self.send_header("Cache-Control", "s-maxage=300, stale-while-revalidate=86400")
+            # Cache at the CDN for 2 min, then fetch again before answering, as in thrust_v2.py (it used to serve copies up to 24 h old)
+            self.send_header("Cache-Control", "public, max-age=0, s-maxage=120")
             self.end_headers()
             self.wfile.write(payload)
         except Exception as e:

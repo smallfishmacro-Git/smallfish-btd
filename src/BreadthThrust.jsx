@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
-import { TF_LIST, sliceByTf, useZoom } from "./shared.js";
+import { useState, useMemo } from "react";
+import { TF_LIST, sliceByTf, useLatest, useZoom } from "./shared.js";
 import { H_KEYS, HistoryItem, Status, dotsOn, pct, spxDomain, tone, total, whole } from "./parts.jsx";
 import { LiveView as PreviousLive } from "./BreadthThrustV1.jsx";
 import { day } from "./taillight/tokens.js";
@@ -12,10 +12,12 @@ import { Key, TimeChart, stretches } from "./taillight/chart.jsx";
 // The first version (nine-signal count) stays available in the Previous model tab.
 // ═══════════════════════════════════════════════════════════════
 async function getJson(api, force = false) {
-  const res = await fetch(force ? `${api}?force=true` : api);
+  const res = await fetch(force ? `${api}?force=true` : api, force ? { cache: "no-store" } : undefined);
   if (!res.ok) throw new Error(`API ${res.status}`);
   return res.json();
 }
+const getScore = (force) => getJson("/api/thrust_v2", force);
+const getPrevious = (force) => getJson("/api/thrust", force);
 
 const LEVELS = {
   0: { name: "No thrust", kind: "off" },
@@ -214,18 +216,15 @@ function HistoryView({ data }) {
 // ═══════════════════════════════════════════════════════════════
 // Previous model: the first version, loaded only when opened
 // ═══════════════════════════════════════════════════════════════
-function PreviousView() {
-  const [old, setOld] = useState(null);
-  const [error, setError] = useState(null);
-  useEffect(() => { getJson("/api/thrust").then(setOld).catch((e) => setError(e.message)); }, []);
-  if (error) return <Failure>The data service answered: {error}</Failure>;
-  if (!old) return <Loading>Fetching the first version of the model</Loading>;
+function PreviousView({ data, loading, error, load }) {
+  if (error) return <Failure onRetry={() => load(true)}>The data service answered: {error}</Failure>;
+  if (loading || !data) return <Loading>Fetching the first version of the model</Loading>;
   return (
     <>
       <p className="tl-callout" style={{ marginTop: 16 }}>
         <b>First version, kept for reference.</b> The review of December 2026 found that its look-back was one session short, that clusters without a classic thrust add no significant edge, and that more than a third of its confirmations fired near market highs. Use the Live signal tab for decisions.
       </p>
-      <PreviousLive data={old} />
+      <PreviousLive data={data} />
     </>
   );
 }
@@ -234,25 +233,10 @@ function PreviousView() {
 // Page
 // ═══════════════════════════════════════════════════════════════
 export default function BreadthThrust() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [refreshing, setRefreshing] = useState(false);
   const [subTab, setSubTab] = useState(TABS[0]);
-
-  const load = useCallback(async (force = false) => {
-    try {
-      if (force) setRefreshing(true); else setLoading(true);
-      setError(null);
-      setData(await getJson("/api/thrust_v2", force));
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-  useEffect(() => { load(); }, [load]);
+  const { data, loading, error, refreshing, load } = useLatest(getScore);
+  const inPrevious = subTab === TABS[2], previous = useLatest(getPrevious, inPrevious);
+  const refresh = () => { load(true); if (inPrevious) previous.load(true); };
 
   const latest = data?.latest, lv = latest ? LEVELS[latest.level] : null;
   return (
@@ -266,12 +250,12 @@ export default function BreadthThrust() {
           <span>As of <b>{day(data.asOf) || "—"}</b></span>
         </>}
         tabs={TABS.map((t, i) => [t, TAB_NAMES[i]])} tab={subTab} onTab={setSubTab}
-        updated={data?.computedAt} onRefresh={() => load(true)} refreshing={refreshing}
+        updated={data?.computedAt} onRefresh={refresh} refreshing={refreshing || previous.refreshing}
       />
       <main className="tl-main">
         {loading ? <Loading>Fetching the breadth thrust data</Loading>
           : error || !data?.composite ? <Failure onRetry={() => load(true)}>The data service answered: {error || "no data"}</Failure>
-          : subTab === TABS[0] ? <LiveView data={data} /> : subTab === TABS[1] ? <HistoryView data={data} /> : <PreviousView />}
+          : subTab === TABS[0] ? <LiveView data={data} /> : subTab === TABS[1] ? <HistoryView data={data} /> : <PreviousView {...previous} />}
       </main>
       <Footer>Barchart breadth, updated through GitHub Actions. Research on past prices, not advice.</Footer>
     </div>

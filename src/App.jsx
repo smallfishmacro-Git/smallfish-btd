@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
-import { TF_LIST, tfCutoff, sliceByTf, useLatest, useZoom } from "./shared.js";
+import { TF_LIST, tfCutoff, sliceByTf, useZoom } from "./shared.js";
+import { useLatest } from "./taillight/latest.js";
 import { day } from "./taillight/tokens.js";
 import { Failure, Footer, Header, Item, Loading, Pill, Range, Section, Segmented, Signal, Stat, Stats, ZoomSlider } from "./taillight/ui.jsx";
 import { Key, TimeChart, extent } from "./taillight/chart.jsx";

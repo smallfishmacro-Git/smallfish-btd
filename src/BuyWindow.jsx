@@ -1,5 +1,5 @@
-import { Fragment, useState, useEffect, useMemo, useCallback } from "react";
-import { TF_LIST, sliceByTf, useZoom } from "./shared.js";
+import { Fragment, useState, useEffect, useMemo } from "react";
+import { TF_LIST, sliceByTf, useLatest, useZoom } from "./shared.js";
 import { H_KEYS, HistoryItem, pct, spxDomain, tone } from "./parts.jsx";
 import { TL, day as dayOf, slate } from "./taillight/tokens.js";
 import { Failure, Footer, Header, KV, Loading, Note, Pill, Range, Section, Segmented, Signal, Stat, Stats, ZoomSlider } from "./taillight/ui.jsx";
@@ -312,21 +312,15 @@ function FindingsView({ data }) {
   );
 }
 
+async function getWindow(force) {
+  const res = await fetch(force ? `/api/window?t=${Date.now()}` : "/api/window", force ? { cache: "no-store" } : undefined);
+  if (!res.ok) throw new Error(`API ${res.status}`);
+  return res.json();
+}
+
 export default function BuyWindow() {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const { data, error, refreshing, load } = useLatest(getWindow);
   const [subTab, setSubTab] = useState(TABS[0]);
-  const load = useCallback(async (force = false) => {
-    try {
-      if (force) setRefreshing(true);
-      setError(null);
-      const res = await fetch(force ? `/api/window?t=${Date.now()}` : "/api/window");
-      if (!res.ok) throw new Error(`API ${res.status}`);
-      setData(await res.json());
-    } catch (e) { setError(e.message); } finally { setRefreshing(false); }
-  }, []);
-  useEffect(() => { load(); }, [load]);
   const w = data?.now, v = data && verdict(data);
   return (
     <div className="tl-app">

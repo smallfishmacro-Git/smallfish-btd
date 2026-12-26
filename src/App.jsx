@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { TF_LIST, tfCutoff, sliceByTf, useZoom } from "./shared.js";
+import { useState, useMemo } from "react";
+import { TF_LIST, tfCutoff, sliceByTf, useLatest, useZoom } from "./shared.js";
 import { day } from "./taillight/tokens.js";
 import { Failure, Footer, Header, Item, Loading, Pill, Range, Section, Segmented, Signal, Stat, Stats, ZoomSlider } from "./taillight/ui.jsx";
 import { Key, TimeChart, extent } from "./taillight/chart.jsx";
@@ -480,50 +480,8 @@ function LiveSignalView({ data }) {
 // Main App
 // ═══════════════════════════════════════════════════════════════
 export default function App() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const { data, loading, error, refreshing, load } = useLatest(fetchData);
   const [subTab, setSubTab] = useState("LIVE SIGNAL");
-  const lastLoad = useRef(0), busy = useRef(false);
-
-  // quiet: a reload in the background; if it fails, the page keeps the data it has
-  const loadData = useCallback(async (force = false, quiet = false) => {
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      if (force) setRefreshing(true);
-      else setLoading(true);
-      if (!quiet) setError(null);
-      const d = await fetchData(force);
-      setData(d);
-      setError(null);
-      lastLoad.current = Date.now();
-    } catch (e) {
-      if (!quiet) setError(e.message);
-    } finally {
-      busy.current = false;
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => { loadData(); }, [loadData]);
-
-  // A tab left open (common on phones) keeps the data it first loaded. When it comes
-  // back into view with data over 10 minutes old, it fetches the latest file.
-  useEffect(() => {
-    const onShow = () => {
-      if (document.visibilityState !== "visible" || !lastLoad.current) return;
-      if (Date.now() - lastLoad.current > 10 * 60 * 1000) loadData(true, true);
-    };
-    document.addEventListener("visibilitychange", onShow);
-    window.addEventListener("pageshow", onShow);
-    return () => {
-      document.removeEventListener("visibilitychange", onShow);
-      window.removeEventListener("pageshow", onShow);
-    };
-  }, [loadData]);
 
   const fetchedAt = data?.computedAt || data?.fetchedAt;
   const m = data?.metrics || {};
@@ -540,11 +498,11 @@ export default function App() {
           <span>Last trigger <b>{day(m.lastTriggerDate) || "—"}</b></span>
         </>}
         tabs={[["LIVE SIGNAL", "Live signal"], ["BACKTEST", "Backtest"]]} tab={subTab} onTab={setSubTab}
-        updated={fetchedAt} onRefresh={() => loadData(true)} refreshing={refreshing}
+        updated={fetchedAt} onRefresh={() => load(true)} refreshing={refreshing}
       />
       <main className="tl-main">
         {loading ? <Loading>Fetching the indicators</Loading>
-          : error ? <Failure onRetry={() => loadData(true)}>The data service answered: {error}</Failure>
+          : error ? <Failure onRetry={() => load(true)}>The data service answered: {error}</Failure>
           : subTab === "LIVE SIGNAL" ? <LiveSignalView data={data} /> : <BacktestView data={data} />}
       </main>
       <Footer>Barchart data, updated through GitHub Actions. Research on past prices, not advice.</Footer>

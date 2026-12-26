@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { TF_LIST, tfCutoff, sliceByTf, useZoom } from "./shared.js";
 import { day } from "./taillight/tokens.js";
 import { Failure, Footer, Header, Item, Loading, Pill, Range, Section, Segmented, Signal, Stat, Stats, ZoomSlider } from "./taillight/ui.jsx";
@@ -10,7 +10,7 @@ import { Key, TimeChart, extent } from "./taillight/chart.jsx";
 const API = "/api/data";
 async function fetchData(force = false) {
   const url = force ? `${API}?force=true` : API;
-  const res = await fetch(url);
+  const res = await fetch(url, force ? { cache: "no-store" } : undefined);
   if (!res.ok) throw new Error(`API ${res.status}`);
   return res.json();
 }
@@ -232,16 +232,17 @@ const dotsOn = (dates, values, signals, kind = "on", r = 4) => {
 // ═══════════════════════════════════════════════════════════════
 function CompositeChart({ dates, spx, scores, triggers }) {
   if (dates.length < 2) return null;
+  const buys = new Set(triggers);
   return (
     <TimeChart
-      dates={dates} height={470} label="S&P 500 with the BUY signals, and how many of the nine indicators are on"
+      dates={dates} height={470} label="S&P 500 with the buy triggers, and how many of the nine indicators are on"
       panels={[
         { title: "S&P 500, log scale", share: 2.5, scale: "log", domain: spxDomain(spx), format: whole,
           lines: [{ name: "S&P 500", values: spx, tone: "soft", end: true }], marks: dotsOn(dates, spx, triggers) },
         { title: "Indicators on, of nine", share: 1, domain: [0, 9], ticks: [0, 3, 6, 9],
           bars: [{ values: scores, tone: (v) => (v >= 3 ? "g2" : "off") }] },
       ]}
-      tip={(i) => ({ head: day(dates[i]), rows: [["S&P 500", spx[i]?.toLocaleString("en-US", { maximumFractionDigits: 1 })], ["Indicators on", `${scores[i]} of 9`]] })}
+      tip={(i) => ({ head: day(dates[i]), rows: [["S&P 500", spx[i]?.toLocaleString("en-US", { maximumFractionDigits: 1 })], ["Indicators on", `${scores[i]} of 9`], buys.has(dates[i]) && [<Signal key="buy" kind="on">Buy trigger</Signal>]] })}
     />
   );
 }
@@ -448,7 +449,7 @@ function LiveSignalView({ data }) {
   return (
     <>
       <div className="tl-bar">
-        <Key style={{ margin: 0 }} items={[{ name: "BUY signal", shape: "on" }, { name: "Three or more indicators on", shape: "bar", tone: "g2" }, { name: "One or two", shape: "bar", tone: "off" }]} />
+        <Key style={{ margin: 0 }} items={[{ name: "Buy trigger", shape: "on" }, { name: "Three or more indicators on", shape: "bar", tone: "g2" }, { name: "One or two", shape: "bar", tone: "off" }]} />
         <Range options={TF_LIST} value={compTf} onChange={setCompTf} count={compZoomed?.dates.length} className="tl-bar-end" />
       </div>
       <div className="tl-cols">
@@ -484,23 +485,45 @@ export default function App() {
   const [error, setError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [subTab, setSubTab] = useState("LIVE SIGNAL");
+  const lastLoad = useRef(0), busy = useRef(false);
 
-  const loadData = useCallback(async (force = false) => {
+  // quiet: a reload in the background; if it fails, the page keeps the data it has
+  const loadData = useCallback(async (force = false, quiet = false) => {
+    if (busy.current) return;
+    busy.current = true;
     try {
       if (force) setRefreshing(true);
       else setLoading(true);
-      setError(null);
+      if (!quiet) setError(null);
       const d = await fetchData(force);
       setData(d);
+      setError(null);
+      lastLoad.current = Date.now();
     } catch (e) {
-      setError(e.message);
+      if (!quiet) setError(e.message);
     } finally {
+      busy.current = false;
       setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // A tab left open (common on phones) keeps the data it first loaded. When it comes
+  // back into view with data over 10 minutes old, it fetches the latest file.
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState !== "visible" || !lastLoad.current) return;
+      if (Date.now() - lastLoad.current > 10 * 60 * 1000) loadData(true, true);
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, [loadData]);
 
   const fetchedAt = data?.computedAt || data?.fetchedAt;
   const m = data?.metrics || {};

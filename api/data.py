@@ -32,14 +32,22 @@ class handler(BaseHTTPRequestHandler):
             with urllib.request.urlopen(req, context=ctx, timeout=10) as resp:
                 payload = resp.read()
 
+            force = "force" in parse_qs(urlparse(self.path).query)
+
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Access-Control-Allow-Origin", "*")
-            # Cache at CDN for 5min, serve stale for up to 24hr while revalidating
-            self.send_header(
-                "Cache-Control",
-                "s-maxage=300, stale-while-revalidate=86400"
-            )
+            if force:
+                # REFRESH button: always the latest file, never a cached copy
+                self.send_header("Cache-Control", "no-store")
+            else:
+                # CDN cache 5 min, then at most 1 min of stale data while it
+                # revalidates (was 24 h: a region's first visitor after a data
+                # update could get the previous day's file)
+                self.send_header(
+                    "Cache-Control",
+                    "s-maxage=300, stale-while-revalidate=60"
+                )
             self.end_headers()
             self.wfile.write(payload)
 

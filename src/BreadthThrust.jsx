@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { TF_LIST, sliceByTf, useZoom } from "./shared.js";
 import { useLatest } from "./taillight/latest.js";
 import { Coded, H_KEYS, HistoryItem, Status, dotsOn, pct, spxDomain, tone, total, wear, whole } from "./parts.jsx";
-import { HEAT, scoreColor } from "./codes.js";
+import { scoreColor } from "./codes.js";
 import { LiveView as PreviousLive } from "./BreadthThrustV1.jsx";
 import { day } from "./taillight/tokens.js";
 import { Failure, Footer, Header, KV, Loading, Note, Pill, Range, Section, Signal, Stat, Stats, Steps, ZoomSlider } from "./taillight/ui.jsx";
@@ -45,15 +45,15 @@ function ScoreChart({ dates, spx, score, fall, confirmed, early, oversold }) {
       dates={dates} height={470} label="S&P 500 with confirmations, early signs and BTD triggers, and the breadth thrust score"
       panels={[
         { title: "S&P 500, log scale", share: 2.6, scale: "log", domain: spxDomain(spx), format: whole, lines: [{ name: "S&P 500", values: spx, tone: "soft", end: true }],
-          marks: [...dotsOn(dates, spx, oversold, { kind: "dot", r: 2.8, dy: 7, color: HEAT.blue }), ...dotsOn(dates, spx, early, { kind: "armed", r: 4, color: scoreColor(1) }), ...dotsOn(dates, spx, confirmed, { kind: "on", r: 5.2 }).map((m) => ({ ...m, color: scoreColor(Math.max(2, score[m.i])) }))] },
-        { title: "Score, two is a confirmation", share: 1, domain: [0, 4], ticks: [0, 1, 2, 3, 4], bars: [{ values: score, tone: (v) => scoreColor(v) }],
+          marks: [...dotsOn(dates, spx, oversold, { kind: "dot", r: 2.8, dy: 7 }), ...dotsOn(dates, spx, early, { kind: "armed", r: 4 }), ...dotsOn(dates, spx, confirmed, { kind: "on", r: 5.2 }).map((m) => ({ ...m, color: scoreColor(Math.max(2, score[m.i])) }))] },
+        { title: "Score, two is a confirmation", share: 1, domain: [0, 4], ticks: [0, 1, 2, 3, 4], bars: [{ values: score, tone: (v) => (v >= 2 ? "light" : "g3") }],
           strips: stretches(fall, Boolean).map(([from, to]) => ({ from, to, tone: "g2" })) },
       ]}
       tip={(i) => ({ head: day(dates[i]), rows: [
         ["S&P 500", spx[i]?.toLocaleString("en-US", { maximumFractionDigits: 1 })],
-        ["Score", `${score[i]}/4, ${LEVELS[Math.min(3, score[i])].name.toLowerCase()}`, scoreColor(score[i])],
+        ["Score", `${score[i]}/4, ${LEVELS[Math.min(3, score[i])].name.toLowerCase()}`, score[i] >= 2],
         ["10% fall in 63 sessions", fall[i] ? "Yes" : "No"],
-        sets.c.has(dates[i]) && ["Confirmed", "Today", scoreColor(Math.max(2, score[i]))], sets.e.has(dates[i]) && ["Early sign", "Today", scoreColor(1)], sets.o.has(dates[i]) && ["BTD oversold trigger", "Today", HEAT.blue],
+        sets.c.has(dates[i]) && ["Confirmed", "Today", scoreColor(Math.max(2, score[i]))], sets.e.has(dates[i]) && ["Early sign", "Today"], sets.o.has(dates[i]) && ["BTD oversold trigger", "Today"],
       ] })}
     />
   );
@@ -116,7 +116,7 @@ function LiveView({ data }) {
   return (
     <>
       <div className="tl-bar">
-        <Key style={{ margin: 0 }} items={[{ name: "Early sign, 1", shape: "armed", color: scoreColor(1) }, { name: "Confirmed, 2", shape: "on", color: scoreColor(2) }, { name: "Strong, 3 or 4", shape: "on", color: scoreColor(3) }, { name: "BTD oversold trigger", shape: "dot", r: 3.4, color: HEAT.blue }, { name: "10% fall, strip below", shape: "bar", tone: "g2" }]} />
+        <Key style={{ margin: 0 }} items={[{ name: "Early sign, 1", shape: "armed" }, { name: "Confirmed, 2", shape: "on", color: scoreColor(2) }, { name: "Strong, 3 or 4", shape: "on", color: scoreColor(3) }, { name: "BTD oversold trigger", shape: "dot", r: 3.4 }, { name: "10% fall, strip below", shape: "bar", tone: "g2" }]} />
         <Range options={TF_LIST} value={tf} onChange={setTf} count={zoomEnd - zoomStart + 1} className="tl-bar-end" />
       </div>
       <div className="tl-cols">
@@ -135,7 +135,7 @@ function LiveView({ data }) {
               <tbody>
                 {ls.map((r) => (
                   <tr key={r.level} className={data.latest.level === r.level ? "lit" : undefined} style={wear(scoreColor(r.level))}>
-                    <th scope="row" className="lit">{label(r.label)}</th>
+                    <th scope="row" className={scoreColor(r.level) && "lit"}>{label(r.label)}</th>
                     <td className="r">{r.n}</td>
                     {["1M", "3M", "6M", "1Y"].map((k) => <td key={k} className={`r ${tone(r[k])}`}>{pct(r[k])}</td>)}
                     <td className="r up">{r["1Y_up"] == null ? "—" : `${Math.round(r["1Y_up"] * 100)}%`}</td>

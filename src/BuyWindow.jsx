@@ -15,7 +15,7 @@ import { Key, TimeChart, stretches } from "./taillight/chart.jsx";
 const TABS = ["LIVE", "SIGNALS", "FINDINGS"];
 const BUYS = [1, 2, 3, 4];
 const FILTERS = { "All purchases": BUYS, "Tier 1": [1], "Tier 2": [2], "Tier 3": [3], "Tier 4": [4], Skipped: [0], "Panic days": [5] };
-// The size of the dot is the size of the purchase: a full tranche, a half, a quarter. The newest rule is an outline, a panic day a ring. Its colour is the tier (codes.js).
+// The size of the dot is the size of the purchase: a full tranche, a half, a quarter. The newest rule is an outline, a panic day a ring. Tiers 1 and 2 have a colour (codes.js).
 const TIERS = {
   1: { name: "HIGH CONVICTION", dot: { kind: "on", r: 6.6 }, act: "A full tranche (the cash you set aside for one dip). Best held 3 to 12 months." },
   2: { name: "STRONG", dot: { kind: "on", r: 5 }, act: "Half a tranche, for 1 to 12 months." },
@@ -47,7 +47,7 @@ function useNarrow(limit = 700) {
 
 // S&P 500 (log) with the buy window as bands and one dot per event; under it the fear gap on the same dates,
 // filled where it is 1 or more; the strip marks clean days (oil below its level at the high as well).
-// A band says on top which tier a BTD trigger gets in it, the strip has the colour of the clean dip
+// A band says on top which tier a BTD trigger gets in it
 function WindowChart({ dates, spx, win, gap, oil, marks, need }) {
   if (dates.length < 2) return null;
   const dots = []; for (let i = 0; i < dates.length; i++) { const e = marks[dates[i]]; if (e && spx[i] > 0) dots.push({ i, y: spx[i], tier: e.tier, color: TIER_COLOR[e.tier], ...TIERS[e.tier].dot }); }
@@ -62,13 +62,13 @@ function WindowChart({ dates, spx, win, gap, oil, marks, need }) {
         { title: "Fear gap: VIX minus MOVE, in standard deviations", share: 1.1, domain: [-4, 5], ticks: [-4, 0, need, 4], format: (v) => String(v),
           bars: [{ values: clipped.map((g) => (g != null && g >= need ? g : null)), base: need, tone: "g3", fill: 1 }],
           lines: [{ name: "Fear gap", values: clipped, tone: "g1", gaps: true, end: fmt(gap[gap.length - 1]) }],
-          strips: stretches(gap, (g, i) => g >= need && oil[i] < 0).map(([from, to]) => ({ from, to, tone: TIER_COLOR[4] })) },
+          strips: stretches(gap, (g, i) => g >= need && oil[i] < 0).map(([from, to]) => ({ from, to, tone: "light" })) },
       ]}
       tip={(i) => { const e = marks[dates[i]]; return { head: day(dates[i]), rows: [
         ["S&P 500", spx[i]?.toLocaleString("en-US", { maximumFractionDigits: 1 })],
         ["Fear gap", gap[i] == null ? "—" : gap[i].toFixed(2), gap[i] >= 1], ["Oil since the high", pct(oil[i]), oil[i] < 0],
         ["Window", win[i] === 2 ? "Open after a thrust" : win[i] === 1 ? "Open after a panic" : "Closed", OPENED[win[i]]],
-        e && [eventName(e.kind), `${BUYS.includes(e.tier) ? `Tier ${e.tier} ` : ""}${TIERS[e.tier].name}`, TIER_COLOR[e.tier]],
+        e && [eventName(e.kind), `${BUYS.includes(e.tier) ? `Tier ${e.tier} ` : ""}${TIERS[e.tier].name}`, TIER_COLOR[e.tier] || BUYS.includes(e.tier)],
       ] }; }}
     />
   );
@@ -95,7 +95,7 @@ function TodayPanel({ data }) {
   return (
     <>
       <div className="tl-callout" style={{ marginBottom: 6 }}>
-        <p style={{ fontSize: 20, lineHeight: 1.2, fontWeight: 780, fontStretch: "108%", letterSpacing: "-0.018em", color: v.color || "var(--tl-text)" }}>{v.head}</p>
+        <p style={{ fontSize: 20, lineHeight: 1.2, fontWeight: 780, fontStretch: "108%", letterSpacing: "-0.018em", color: v.color || (v.kind === "on" ? "var(--tl-light)" : "var(--tl-text)") }}>{v.head}</p>
         <p style={{ marginTop: 5 }}>{v.text}</p>
       </div>
       <KV label={`1. Fear only in stocks? Gap ${fmt(m.gap)}, needs ${m.gapMin}`} sub={`VIX ${fmt(m.vix)}${of(m.vixDate)} is ${rel(m.zVix)} its three-year average, MOVE ${fmt(m.move)}${of(m.moveDate)} is ${rel(m.zMove)} (standard deviations)`}>{yes(m.gapOk)}</KV>
@@ -173,7 +173,7 @@ function LiveView({ data }) {
             <Table names={["Tier", "A year", ...cols.map((c) => c[0]), narrow ? "Up 6M" : "Up after 6M", "Worst 6M"]}>
               {data.study.tiers.map((r) => { const lit = data.now.tierToday === r.tier ? "lit" : undefined; return (
                 <Fragment key={r.tier}>
-                  <tr className={lit} style={wear(TIER_COLOR[r.tier] || TL.text)}>
+                  <tr className={lit} style={wear(BUYS.includes(r.tier) ? TIER_COLOR[r.tier] : TL.text)}>
                     <th scope="row" className={TIER_COLOR[r.tier] && "lit"} style={{ whiteSpace: "nowrap" }}>{r.tier ? `${r.tier} ` : ""}{TIERS[r.tier].name}</th>
                     <td className="r">{r.perYear.toFixed(1)}</td>
                     {cols.map(([, k]) => <td key={k} className={`r ${tone(r[k])}`}>{pct(r[k])}</td>)}
@@ -225,7 +225,7 @@ function HistoryView({ data }) {
               <td className={`r ${r.gap >= 1 ? "up" : "down"}`}>{r.gap == null ? "—" : r.gap.toFixed(1)}</td>
               <td className={`r ${r.oil < 0 ? "up" : "down"}`}>{pct(r.oil, 0)}</td>
               <td><Signal kind={r.clean ? "on" : "off"}>{r.clean ? "Yes" : "No"}</Signal></td>
-              <td className={BUYS.includes(r.tier) ? "lit" : "dim"} style={wear(TIER_COLOR[r.tier])}>{BUYS.includes(r.tier) ? `${r.tier} ` : ""}{TIERS[r.tier].name}</td>
+              <td className={TIER_COLOR[r.tier] ? "lit" : BUYS.includes(r.tier) ? "up" : "dim"} style={wear(TIER_COLOR[r.tier])}>{BUYS.includes(r.tier) ? `${r.tier} ` : ""}{TIERS[r.tier].name}</td>
               {H_KEYS.map((k) => <td key={k} className={`r ${tone(r[k])}`}>{pct(r[k])}</td>)}
             </tr>
           ))}

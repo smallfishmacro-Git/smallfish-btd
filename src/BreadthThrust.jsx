@@ -1,7 +1,8 @@
 import { useState, useMemo } from "react";
 import { TF_LIST, sliceByTf, useZoom } from "./shared.js";
 import { useLatest } from "./taillight/latest.js";
-import { H_KEYS, HistoryItem, Status, dotsOn, pct, spxDomain, tone, total, whole } from "./parts.jsx";
+import { Coded, H_KEYS, HistoryItem, Status, dotsOn, pct, spxDomain, tone, total, wear, whole } from "./parts.jsx";
+import { HEAT, scoreColor } from "./codes.js";
 import { LiveView as PreviousLive } from "./BreadthThrustV1.jsx";
 import { day } from "./taillight/tokens.js";
 import { Failure, Footer, Header, KV, Loading, Note, Pill, Range, Section, Signal, Stat, Stats, Steps, ZoomSlider } from "./taillight/ui.jsx";
@@ -44,15 +45,15 @@ function ScoreChart({ dates, spx, score, fall, confirmed, early, oversold }) {
       dates={dates} height={470} label="S&P 500 with confirmations, early signs and BTD triggers, and the breadth thrust score"
       panels={[
         { title: "S&P 500, log scale", share: 2.6, scale: "log", domain: spxDomain(spx), format: whole, lines: [{ name: "S&P 500", values: spx, tone: "soft", end: true }],
-          marks: [...dotsOn(dates, spx, oversold, { kind: "dot", r: 2.8, dy: 7 }), ...dotsOn(dates, spx, early, { kind: "armed", r: 4 }), ...dotsOn(dates, spx, confirmed, { kind: "on", r: 5.2 })] },
-        { title: "Score, two is a confirmation", share: 1, domain: [0, 4], ticks: [0, 1, 2, 3, 4], bars: [{ values: score, tone: (v) => (v >= 2 ? "light" : "g3") }],
+          marks: [...dotsOn(dates, spx, oversold, { kind: "dot", r: 2.8, dy: 7, color: HEAT.blue }), ...dotsOn(dates, spx, early, { kind: "armed", r: 4, color: scoreColor(1) }), ...dotsOn(dates, spx, confirmed, { kind: "on", r: 5.2 }).map((m) => ({ ...m, color: scoreColor(Math.max(2, score[m.i])) }))] },
+        { title: "Score, two is a confirmation", share: 1, domain: [0, 4], ticks: [0, 1, 2, 3, 4], bars: [{ values: score, tone: (v) => scoreColor(v) }],
           strips: stretches(fall, Boolean).map(([from, to]) => ({ from, to, tone: "g2" })) },
       ]}
       tip={(i) => ({ head: day(dates[i]), rows: [
         ["S&P 500", spx[i]?.toLocaleString("en-US", { maximumFractionDigits: 1 })],
-        ["Score", `${score[i]}/4, ${LEVELS[Math.min(3, score[i])].name.toLowerCase()}`, score[i] >= 2],
+        ["Score", `${score[i]}/4, ${LEVELS[Math.min(3, score[i])].name.toLowerCase()}`, scoreColor(score[i])],
         ["10% fall in 63 sessions", fall[i] ? "Yes" : "No"],
-        sets.c.has(dates[i]) && ["Confirmed", "Today", true], sets.e.has(dates[i]) && ["Early sign", "Today"], sets.o.has(dates[i]) && ["BTD oversold trigger", "Today"],
+        sets.c.has(dates[i]) && ["Confirmed", "Today", scoreColor(Math.max(2, score[i]))], sets.e.has(dates[i]) && ["Early sign", "Today", scoreColor(1)], sets.o.has(dates[i]) && ["BTD oversold trigger", "Today", HEAT.blue],
       ] })}
     />
   );
@@ -92,7 +93,7 @@ function StatePanel({ data }) {
   return (
     <div style={{ marginBottom: 14 }}>
       <KV label="Condition: a 10% fall within 63 sessions" sub={c.met ? `${pct(c.worst)} on ${day(c.worstDate)}, valid until ${day(c.validUntil)}` : `Worst ${pct(c.worst)}; thrusts do not count`}><Signal kind={c.met ? "on" : "off"}>{c.met ? "Met" : "Not met"}</Signal></KV>
-      <KV label="Score" sub={lv.name}><Signal kind={lv.kind}>{latest.score}/4</Signal></KV>
+      <KV label="Score" sub={lv.name}><Coded color={scoreColor(latest.score)}><Signal kind={lv.kind}>{latest.score}/4</Signal></Coded></KV>
       {o?.lastTrigger && <KV label="Last BTD oversold trigger" sub={`${day(o.lastTrigger)}, ${o.sessionsSince} sessions ago`}><Signal kind={kind}>{tag}</Signal></KV>}
       {o?.lastTrigger && <p className="tl-callout" style={{ marginTop: 6 }}>{verdict}</p>}
     </div>
@@ -115,7 +116,7 @@ function LiveView({ data }) {
   return (
     <>
       <div className="tl-bar">
-        <Key style={{ margin: 0 }} items={[{ name: "Confirmed", shape: "on" }, { name: "Early sign", shape: "armed" }, { name: "BTD oversold trigger", shape: "dot", r: 3.4 }, { name: "10% fall within 63 sessions, strip under the score", shape: "bar", tone: "g2" }]} />
+        <Key style={{ margin: 0 }} items={[{ name: "Early sign, 1", shape: "armed", color: scoreColor(1) }, { name: "Confirmed, 2", shape: "on", color: scoreColor(2) }, { name: "Strong, 3 or 4", shape: "on", color: scoreColor(3) }, { name: "BTD oversold trigger", shape: "dot", r: 3.4, color: HEAT.blue }, { name: "10% fall, strip below", shape: "bar", tone: "g2" }]} />
         <Range options={TF_LIST} value={tf} onChange={setTf} count={zoomEnd - zoomStart + 1} className="tl-bar-end" />
       </div>
       <div className="tl-cols">
@@ -133,8 +134,8 @@ function LiveView({ data }) {
               <thead><tr>{["Score", "Cases", "1M", "3M", "6M", "1Y", "Up after 1Y", "Worst 1Y"].map((h, i) => <th key={h} scope="col" className={i ? "r" : undefined}>{h}</th>)}</tr></thead>
               <tbody>
                 {ls.map((r) => (
-                  <tr key={r.level} className={data.latest.level === r.level ? "lit" : undefined}>
-                    <th scope="row">{label(r.label)}</th>
+                  <tr key={r.level} className={data.latest.level === r.level ? "lit" : undefined} style={wear(scoreColor(r.level))}>
+                    <th scope="row" className="lit">{label(r.label)}</th>
                     <td className="r">{r.n}</td>
                     {["1M", "3M", "6M", "1Y"].map((k) => <td key={k} className={`r ${tone(r[k])}`}>{pct(r[k])}</td>)}
                     <td className="r up">{r["1Y_up"] == null ? "—" : `${Math.round(r["1Y_up"] * 100)}%`}</td>
@@ -197,11 +198,11 @@ function HistoryView({ data }) {
           <thead><tr>{["Date", "S&P 500", "Below high", "Score", "Rules", ...H_KEYS, "Outcome"].map((h) => <th key={h} scope="col" className={["Date", "Rules", "Outcome"].includes(h) ? undefined : "r"}>{h}</th>)}</tr></thead>
           <tbody>
             {rows.slice().reverse().map((r) => { const [name, kind] = OUTCOMES[r.outcome] || [r.outcome, "off"]; return (
-              <tr key={r.date}>
+              <tr key={r.date} className="rail" style={{ "--code": scoreColor(r.score) }}>
                 <th scope="row" style={{ whiteSpace: "nowrap" }}>{day(r.date)}</th>
                 <td className="r">{whole(r.spx)}</td>
                 <td className="r">{pct(r.belowHigh)}</td>
-                <td className="r">{r.score}</td>
+                <td className="r lit" style={wear(scoreColor(r.score))}>{r.score}</td>
                 <td className="dim" style={{ whiteSpace: "nowrap" }}>{r.rules.join(" + ")}</td>
                 {H_KEYS.map((k) => <td key={k} className={`r ${tone(r[k])}`}>{pct(r[k])}</td>)}
                 <td><Signal kind={kind}>{name}</Signal></td>
@@ -245,7 +246,7 @@ export default function BreadthThrust() {
       <Header
         title="Breadth thrust"
         state={data?.composite && <>
-          <Pill kind={lv.kind}>{lv.name}, {latest.score}/4</Pill>
+          <Coded color={scoreColor(latest.score)}><Pill kind={lv.kind}>{lv.name}, {latest.score}/4</Pill></Coded>
           <span>Last confirmed <b>{day(latest.lastConfirmed) || "—"}</b></span>
           <span>Oversold <b>{day(data.oversold?.lastTrigger) || "—"}</b></span>
           <span>As of <b>{day(data.asOf) || "—"}</b></span>

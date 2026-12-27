@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { TF_LIST, sliceByTf, useZoom } from "./shared.js";
-import { H_KEYS, HistoryItem, Status, dotsOn, fmtNum, pct, spxDomain, tone, total, whole } from "./parts.jsx";
+import { H_KEYS, HistoryItem, Status, dotsOn, fmtNum, pct, spxDomain, tone, total, wear, whole } from "./parts.jsx";
+import { HEAT, countColor } from "./codes.js";
 import { day } from "./taillight/tokens.js";
 import { KV, Range, Section, Signal, Stat, Stats, Steps, ZoomSlider } from "./taillight/ui.jsx";
 import { Key, TimeChart } from "./taillight/chart.jsx";
@@ -17,6 +18,7 @@ const LEVELS = {
   3: { name: "Confirmed", kind: "on" },
   4: { name: "Strong cluster", kind: "on" },
 };
+const LEVEL_COLOR = { 2: countColor(2), 3: countColor(3), 4: countColor(5) };
 const OUTCOMES = { WORKED: ["Worked", "on"], SETBACK: ["Setback", "ring"], "LOWER AFTER 1Y": ["Lower after 1Y", "ring"], OPEN: ["Open", "off"] };
 const label = (s) => s ? s[0] + s.slice(1).toLowerCase() : s;
 
@@ -32,13 +34,13 @@ function ThrustChart({ dates, spx, count, level3, oversold }) {
       dates={dates} height={450} label="S&P 500 with Level 3 days and BTD triggers, and the number of thrust signals"
       panels={[
         { title: "S&P 500, log scale", share: 2.4, scale: "log", domain: spxDomain(spx), format: whole, lines: [{ name: "S&P 500", values: spx, tone: "soft", end: true }],
-          marks: [...dotsOn(dates, spx, oversold, { kind: "dot", r: 2.8, dy: 7 }), ...dotsOn(dates, spx, level3, { kind: "on", r: 5 })] },
-        { title: "Thrust signals of the last 20 sessions, three is Level 3", share: 1, domain: [0, 9], ticks: [0, 3, 6, 9], bars: [{ values: count, tone: (v) => (v >= 3 ? "light" : v === 2 ? "g3" : "off") }] },
+          marks: [...dotsOn(dates, spx, oversold, { kind: "dot", r: 2.8, dy: 7, color: HEAT.blue }), ...dotsOn(dates, spx, level3, { kind: "on", r: 5 }).map((m) => ({ ...m, color: countColor(Math.max(3, count[m.i])) }))] },
+        { title: "Thrust signals of the last 20 sessions, three is Level 3", share: 1, domain: [0, 9], ticks: [0, 3, 6, 9], bars: [{ values: count, tone: (v) => countColor(v) || "off" }] },
       ]}
       tip={(i) => ({ head: day(dates[i]), rows: [
         ["S&P 500", spx[i]?.toLocaleString("en-US", { maximumFractionDigits: 1 })],
-        ["Signals", `${count[i]}/9, ${LEVELS[lvOf(count[i])].name.toLowerCase()}`, count[i] >= 3],
-        l3Set.has(dates[i]) && ["Level 3", "Reached", true], osSet.has(dates[i]) && ["BTD oversold trigger", "Today"],
+        ["Signals", `${count[i]}/9, ${LEVELS[lvOf(count[i])].name.toLowerCase()}`, countColor(count[i])],
+        l3Set.has(dates[i]) && ["Level 3", "Reached", countColor(Math.max(3, count[i]))], osSet.has(dates[i]) && ["BTD oversold trigger", "Today", HEAT.blue],
       ] })}
     />
   );
@@ -110,7 +112,7 @@ export function LiveView({ data }) {
   return (
     <>
       <div className="tl-bar">
-        <Key style={{ margin: 0 }} items={[{ name: "Level 3 reached", shape: "on" }, { name: "BTD oversold trigger", shape: "dot", r: 3.4 }]} />
+        <Key style={{ margin: 0 }} items={[{ name: "Level 2", shape: "bar", tone: countColor(2) }, { name: "Level 3", shape: "on", color: countColor(3) }, { name: "Level 4", shape: "on", color: countColor(5) }, { name: "BTD oversold trigger", shape: "dot", r: 3.4, color: HEAT.blue }]} />
         <span className="tl-sub"><b>{active}</b> of 9 fired, <b>{armed}</b> armed</span>
         <Range options={TF_LIST} value={tf} onChange={setTf} count={zoomed.dates.length} className="tl-bar-end" />
       </div>
@@ -119,7 +121,7 @@ export function LiveView({ data }) {
           <Section title="Breadth thrust composite" note={<>
             <b>How to read it.</b> The bars count how many of the 9 breadth thrust signals fired in the last 20 sessions. A thrust is a sudden swing from washed-out to broad buying across many stocks. One signal alone has no reliable edge; two is a watch; three or more is a confirmed thrust
             {l3 && <>: since 1968 the S&P 500 then rose {pct(l3["6M"])} on average over six months and was higher a year later in {Math.round((l3["1Y_up"] || 0) * 100)}% of {l3.n} cases (an average day: {pct(b["6M"])} over six months)</>}.
-            {" "}The grey dots are the oversold triggers of the BTD page: buy half there, the other half at Level 3.
+            {" "}The small dots under the line are the oversold triggers of the BTD page: buy half there, the other half at Level 3.
           </>}>
             <ThrustChart dates={zoomed.dates} spx={zoomed.spx} count={zoomed.count} level3={data.composite.level3} oversold={data.oversold?.triggers || []} />
             <ZoomSlider totalCount={len} zoomStart={zoomStart} zoomEnd={zoomEnd} onChange={setZoom} dates={sliced.dates} />
@@ -129,8 +131,8 @@ export function LiveView({ data }) {
               <thead><tr>{["Level", "Cases", "1M", "3M", "6M", "1Y", "Up after 1Y"].map((h, i) => <th key={h} scope="col" className={i ? "r" : undefined}>{h}</th>)}</tr></thead>
               <tbody>
                 {ls.map((r) => (
-                  <tr key={r.level} className={data.latest.level === r.level ? "lit" : undefined}>
-                    <th scope="row">{label(r.label)}</th>
+                  <tr key={r.level} className={data.latest.level === r.level ? "lit" : undefined} style={wear(LEVEL_COLOR[r.level])}>
+                    <th scope="row" className={LEVEL_COLOR[r.level] && "lit"}>{label(r.label)}</th>
                     <td className="r">{r.n}</td>
                     {["1M", "3M", "6M", "1Y"].map((k) => <td key={k} className={`r ${tone(r[k])}`}>{pct(r[k])}</td>)}
                     <td className="r up">{r["1Y_up"] == null ? "—" : `${Math.round(r["1Y_up"] * 100)}%`}</td>

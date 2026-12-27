@@ -25,6 +25,10 @@ export function dotsOn(dates, values, list, style) {
 }
 export const total = (list, k) => { const v = list.map((r) => r[k]).filter((x) => x != null); return v.length ? v.reduce((a, c) => a + c, 0) / v.length : null; };
 
+/** What is lit inside wears the colour of a code (codes.js) instead of the light. */
+export const wear = (color) => (color ? { "--tl-light": color } : undefined);
+export function Coded({ color, children }) { return <span style={{ display: "contents", ...wear(color) }}>{children}</span>; }
+
 /** FIRED is lit, ARMED is about to light, IDLE is off. */
 export function Status({ status }) {
   const kind = status === "FIRED" ? "on" : status === "ARMED" ? "armed" : "off";

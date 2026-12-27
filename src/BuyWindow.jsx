@@ -3,6 +3,7 @@ import { TF_LIST, sliceByTf, useZoom } from "./shared.js";
 import { useLatest } from "./taillight/latest.js";
 import { Coded, H_KEYS, HistoryItem, pct, spxDomain, tone, wear } from "./parts.jsx";
 import { TIER_COLOR } from "./codes.js";
+import BacktestView from "./Backtest.jsx";
 import { TL, day as dayOf, slate } from "./taillight/tokens.js";
 import { Failure, Footer, Header, KV, Loading, Note, Pill, Range, Section, Segmented, Signal, Stat, Stats, ZoomSlider } from "./taillight/ui.jsx";
 import { Key, TimeChart, stretches } from "./taillight/chart.jsx";
@@ -12,7 +13,7 @@ import { Key, TimeChart, stretches } from "./taillight/chart.jsx";
 // Data: data/datasets/btd_window.json (market-dashboard, compute_buy_window_json.py) via /api/window
 // CLEAN = fear gap (z of VIX minus z of MOVE, 756 sessions) of 1 or more, and WTI below its level on the day of the last S&P 500 high
 // ═══════════════════════════════════════════════════════════════
-const TABS = ["LIVE", "SIGNALS", "FINDINGS"];
+const TABS = ["LIVE", "SIGNALS", "BACKTEST", "FINDINGS"];
 const BUYS = [1, 2, 3, 4];
 const FILTERS = { "All purchases": BUYS, "Tier 1": [1], "Tier 2": [2], "Tier 3": [3], "Tier 4": [4], Skipped: [0], "Panic days": [5] };
 // The size of the dot is the size of the purchase: a full tranche, a half, a quarter. The newest rule is an outline, a panic day a ring. Tiers 1 and 2 have a colour (codes.js).
@@ -235,6 +236,21 @@ function HistoryView({ data }) {
   );
 }
 
+// ═══════════════════════════════════════════════════════════════
+// Backtest: the purchases of the Signals tab, held for a fixed time
+// ═══════════════════════════════════════════════════════════════
+const tierName = (t) => `${BUYS.includes(t.tier) ? `Tier ${t.tier} ` : ""}${TIERS[t.tier].name}`, tierColor = (t) => TIER_COLOR[t.tier];
+const TIER_PICKS = [["ALL", "All", BUYS], ["1-2", "1 and 2", [1, 2]], ["1", "1", [1]], ["2", "2", [2]], ["3", "3", [3]], ["4", "4", [4]], ["SKIP", "Skipped", [0]]];
+const TRADE_COLUMNS = [
+  ["Tier", (t) => <span className={TIER_COLOR[t.tier] ? "tl-lit" : BUYS.includes(t.tier) ? "tl-text" : "tl-quiet"} style={wear(TIER_COLOR[t.tier])}>{BUYS.includes(t.tier) ? `${t.tier} ` : ""}{TIERS[t.tier].name}</span>],
+  ["Event", (t) => eventName(t.kind)],
+];
+function WindowBacktest({ data }) {
+  const picks = useMemo(() => TIER_PICKS.map(([value, label, tiers]) => [value, label, data.events.filter((e) => tiers.includes(e.tier))]), [data]);
+  return <BacktestView dates={data.series.dates} spx={data.series.spx} since={data.study.since} pickLabel="Tier" picks={picks} first="ALL" nameOf={tierName} colorOf={tierColor} columns={TRADE_COLUMNS}
+    about="A trade is every purchase signal of this page since 1992, tier 1 to 4; every one is bought with the whole amount, whatever its tier. Skipped shows what the dips this page leaves out would have done." />;
+}
+
 const VROWS = ["VIX > +5", "0 to +5", "-5 to 0", "VIX < -5"], VCOLS = ["MOVE < -15", "-15 to 0", "0 to +15", "MOVE > +15"];
 function MoveMap({ data }) {
   const m = data.now.macro, dv = m.vix - m.vixMean, dm = m.move - m.moveMean;
@@ -337,13 +353,13 @@ export default function BuyWindow() {
           <span>Last signal <b>{w.lastBuy ? <>{day(w.lastBuy.date)}, <span style={{ color: TIER_COLOR[w.lastBuy.tier] }}>tier {w.lastBuy.tier}</span></> : "—"}</b></span>
           <span>As of <b>{day(data.asOf)}</b></span>
         </>}
-        tabs={[["LIVE", "Live"], ["SIGNALS", "Signals"], ["FINDINGS", "Findings"]]} tab={subTab} onTab={setSubTab}
+        tabs={[["LIVE", "Live"], ["SIGNALS", "Signals"], ["BACKTEST", "Backtest"], ["FINDINGS", "Findings"]]} tab={subTab} onTab={setSubTab}
         updated={data?.computedAt} onRefresh={() => load(true)} refreshing={refreshing}
       />
       <main className="tl-main">
         {error ? <Failure onRetry={() => load(true)}>The data service answered: {error}</Failure>
           : !data ? <Loading>Fetching the signals and the stress gauges</Loading>
-          : subTab === TABS[0] ? <LiveView data={data} /> : subTab === TABS[1] ? <HistoryView data={data} /> : <FindingsView data={data} />}
+          : subTab === TABS[0] ? <LiveView data={data} /> : subTab === TABS[1] ? <HistoryView data={data} /> : subTab === TABS[2] ? <WindowBacktest data={data} /> : <FindingsView data={data} />}
       </main>
       <Footer>Barchart, CBOE, FRED and EIA. Research on past prices, not advice.</Footer>
     </div>

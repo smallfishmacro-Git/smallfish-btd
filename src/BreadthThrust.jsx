@@ -3,6 +3,8 @@ import { TF_LIST, sliceByTf, useZoom } from "./shared.js";
 import { useLatest } from "./taillight/latest.js";
 import { Coded, H_KEYS, HistoryItem, Status, dotsOn, pct, spxDomain, tone, total, wear, whole } from "./parts.jsx";
 import { scoreColor } from "./codes.js";
+import { firstDays } from "./backtest.js";
+import BacktestView from "./Backtest.jsx";
 import { LiveView as PreviousLive } from "./BreadthThrustV1.jsx";
 import { day } from "./taillight/tokens.js";
 import { Failure, Footer, Header, KV, Loading, Note, Pill, Range, Section, Signal, Stat, Stats, Steps, ZoomSlider } from "./taillight/ui.jsx";
@@ -28,8 +30,8 @@ const LEVELS = {
   3: { name: "Strong", kind: "on" },
 };
 const OUTCOMES = { WORKED: ["Worked", "on"], SETBACK: ["Setback", "ring"], "LOWER AFTER 1Y": ["Lower after 1Y", "ring"], OPEN: ["Open", "off"] };
-const TABS = ["LIVE SIGNAL", "CONFIRMATIONS", "PREVIOUS MODEL"];
-const TAB_NAMES = ["Live signal", "Confirmations", "Previous model"];
+const TABS = ["LIVE SIGNAL", "CONFIRMATIONS", "BACKTEST", "PREVIOUS MODEL"];
+const TAB_NAMES = ["Live signal", "Confirmations", "Backtest", "Previous model"];
 const unit = { price: "%", surge: "%", zweig: "", deemer: "", whaley: "%" };
 const show = (sig, v) => v == null ? "—" : unit[sig.id] ? `${v.toFixed(1)}%` : v.toFixed(sig.id === "zweig" ? 3 : 2);
 const label = (s) => s ? s[0] + s.slice(1).toLowerCase() : s; // "1 EARLY SIGN" reads "1 early sign"
@@ -216,6 +218,23 @@ function HistoryView({ data }) {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// Backtest: the cases of the table on the Live signal tab, held for a fixed time
+// ═══════════════════════════════════════════════════════════════
+const caseName = (t) => `${LEVELS[t.level].name}, score ${t.score}`, caseColor = (t) => scoreColor(t.score);
+const CASE_COLUMNS = [["Score", (t) => <span className={scoreColor(t.score) ? "tl-lit" : undefined} style={wear(scoreColor(t.score))}>{t.score}</span>, "r"], ["Rules", (t) => <span className="tl-quiet">{t.rules}</span>]];
+function ThrustBacktest({ data }) {
+  const picks = useMemo(() => {
+    const c = data.composite, at = new Map(c.dates.map((d, i) => [d, i])), window = data.rule.window;
+    // the rules that have given the points of that day
+    const rules = (date) => data.signals.filter((s) => s.events.some((e) => at.get(e) <= at.get(date) && at.get(e) > at.get(date) - window)).map((s) => s.id.toUpperCase()).join(" + ");
+    const cases = (dates, level) => dates.map((date) => ({ date, level, score: c.score[at.get(date)], rules: rules(date) }));
+    return [[1, "Early sign, 1", cases(c.early, 1)], [2, "Confirmed, 2", cases(c.confirmed, 2)], [3, "Strong, 3 or 4", cases(firstDays(c.dates, c.score, 3), 3)]];
+  }, [data]);
+  return <BacktestView dates={data.composite.dates} spx={data.composite.spx} pickLabel="Buy at" picks={picks} first={2} nameOf={caseName} colorOf={caseColor} columns={CASE_COLUMNS}
+    about="A trade is every case of the table on the Live signal tab since 1965: the day the score reaches that level after a 10% fall, once per 21 quiet sessions." />;
+}
+
+// ═══════════════════════════════════════════════════════════════
 // Previous model: the first version, loaded only when opened
 // ═══════════════════════════════════════════════════════════════
 function PreviousView({ data, loading, error, load }) {
@@ -237,7 +256,7 @@ function PreviousView({ data, loading, error, load }) {
 export default function BreadthThrust() {
   const [subTab, setSubTab] = useState(TABS[0]);
   const { data, loading, error, refreshing, load } = useLatest(getScore);
-  const inPrevious = subTab === TABS[2], previous = useLatest(getPrevious, inPrevious);
+  const inPrevious = subTab === TABS[3], previous = useLatest(getPrevious, inPrevious);
   const refresh = () => { load(true); if (inPrevious) previous.load(true); };
 
   const latest = data?.latest, lv = latest ? LEVELS[latest.level] : null;
@@ -257,7 +276,7 @@ export default function BreadthThrust() {
       <main className="tl-main">
         {loading ? <Loading>Fetching the breadth thrust data</Loading>
           : error || !data?.composite ? <Failure onRetry={() => load(true)}>The data service answered: {error || "no data"}</Failure>
-          : subTab === TABS[0] ? <LiveView data={data} /> : subTab === TABS[1] ? <HistoryView data={data} /> : <PreviousView {...previous} />}
+          : subTab === TABS[0] ? <LiveView data={data} /> : subTab === TABS[1] ? <HistoryView data={data} /> : subTab === TABS[2] ? <ThrustBacktest data={data} /> : <PreviousView {...previous} />}
       </main>
       <Footer>Barchart breadth, updated through GitHub Actions. Research on past prices, not advice.</Footer>
     </div>
